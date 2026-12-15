@@ -14,12 +14,20 @@ to GitHub Pages (repo `mzhao1599/mirrorlie`, branch `gh-pages`), served at https
 
 ## Headers
 
-| Path | Header | Why |
+| Path | Header wanted | Why |
 |---|---|---|
 | `/`, `/index.html` | `Cache-Control: no-cache` | the switch to a new release |
 | `/r/*` | `Cache-Control: public, max-age=31536000, immutable` | released files never change |
 
-`release.mjs` writes these as `dist/_headers` (Netlify, Cloudflare Pages) and adds `.nojekyll` (GitHub Pages).
+`release.mjs` writes these as `dist/_headers` and adds `.nojekyll`. Only some hosts read `_headers` (Netlify,
+Cloudflare Pages). **GitHub Pages ignores it** and sends `Cache-Control: max-age=600` for every file, so there:
+
+- a new release reaches a visitor within about 10 minutes (their cached `index.html` expires), not at once;
+- `r/<VERSION>/` files are re-checked every 10 minutes instead of cached for a year. They are still never mixed
+  across releases, because each release has its own path; only the caching is weaker.
+
+`tools/serve.py --prod` sends the wanted headers, so a local release check shows the Netlify/Cloudflare behaviour,
+not GitHub Pages'.
 
 ## Outside requests
 

@@ -232,6 +232,7 @@ import('./viewer.js').then(({ createViewer }) => {
 // ?og: the page becomes the 1200 x 630 social card (for making og.png with a headless browser screenshot)
 async function showSocial() {
   const { socialCard } = await import('./card.js');
+  setLook('marker'); // the hook in one picture; socialCard labels it
   await new Promise(r => setTimeout(r, 300));
   const c = await socialCard(state.view);
   Object.assign(c.style, { position: 'fixed', left: 0, top: 0, width: '1200px', height: '630px', zIndex: 9 });

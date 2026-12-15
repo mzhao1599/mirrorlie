@@ -4,6 +4,7 @@ import { SITE_URL } from './config.js';
 
 const INK = '#17212b', SOFT = '#5a6773', ACC = '#c2410c', LINE = '#d5dde4';
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const MARKER = 'Marker on the top edge';
 
 function text(g, s, x, y, size, color = INK, weight = 400, align = 'left') {
   g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(s, x, y);
@@ -45,7 +46,7 @@ export async function viewCard(view, result, maskA, maskB) {
   const r = await still(view, 1080, 500);
   g.save(); g.beginPath(); g.roundRect(60, 175, 1080, 500, 18); g.clip(); g.drawImage(r, 60, 175); g.restore();
   g.strokeStyle = LINE; g.lineWidth = 2; g.beginPath(); g.roundRect(60, 175, 1080, 500, 18); g.stroke();
-  const tag = view.look === 'marker' ? 'Marker on the top edge (step 2)' : 'As printed, one colour';
+  const tag = view.look === 'marker' ? `${MARKER} (step 2)` : 'As printed, one colour';
   g.font = `600 24px ${FONT}`; const tw = g.measureText(tag).width + 28;
   g.fillStyle = '#ffffffe0'; g.beginPath(); g.roundRect(76, 191, tw, 40, 8); g.fill(); text(g, tag, 90, 219, 24, INK, 600);
   // the two targets
@@ -113,6 +114,10 @@ export async function socialCard(view) {
   g.fillStyle = '#f5f7f9'; g.fillRect(0, 0, W, H);
   const r = await still(view, 620, 630);
   g.drawImage(r, W - 620, 0);
+  if (view.look === 'marker') { // the coloured tops are the marker step, not how a print comes out
+    g.font = `600 22px ${FONT}`; const lw = g.measureText(MARKER).width + 26;
+    g.fillStyle = '#ffffffe0'; g.beginPath(); g.roundRect(W - 620 + 16, 16, lw, 38, 8); g.fill(); text(g, MARKER, W - 620 + 29, 42, 22, INK, 600);
+  }
   text(g, 'Mirror', 64, 220, 96, INK, 800);
   g.font = `800 96px ${FONT}`; const mw = g.measureText('Mirror').width;
   text(g, 'lie', 64 + mw, 220, 96, ACC, 800);

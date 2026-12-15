@@ -1,5 +1,5 @@
 // Accuracy at the true finite eye. For 10 pairs: build, write the STL, read it back from disk, render it and its
-// mirror image with test/render.mjs from the design eye (~33 cm, 45 degrees down) and compare with each target at its
+// mirror image with test/render.mjs from the design eye (~32.5 cm, 45 degrees down) and compare with each target at its
 // designed place in the photo (no fitting: a mirror flip, a squash or a shift all lose IoU). Also from 30, 35 and
 // 45 cm along the same line of sight, where the picture scales, so there the target gets one uniform scale + shift.
 // Also checks the core's readability score against the rendered stray-wall area on two weak pairs.

@@ -74,7 +74,7 @@ $('letters').addEventListener('input', e => {
   e.target.value = t;
   if (t.length === 2) usePair(t[0], t[1]);
 });
-function setHash(h) { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); }
+function setHash(h) { if (location.hash.slice(1) !== h) history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); }
 
 // ---------------------------------------------------------------- build + show
 $('size').addEventListener('input', e => { state.size = +e.target.value; $('sizeOut').textContent = `${state.size} mm`; schedule(); });

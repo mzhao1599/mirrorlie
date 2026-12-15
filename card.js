@@ -1,4 +1,4 @@
-// The printable "how to view" card (PNG, 1200 x 1700: 4 x 5.7 in at 300 dpi) and the 1200 x 630 social card, both
+// The printable "how to view" card (PNG, 1200 x 1900, about 4 x 6.3 in at 300 dpi) and the 1200 x 630 social card, both
 // with a real render from the 3D view.
 import { SITE_URL } from './config.js';
 
@@ -36,7 +36,7 @@ async function still(view, w, h, name = 'eye') {
 const png = c => new Promise(r => c.toBlob(r, 'image/png'));
 
 export async function viewCard(view, result, maskA, maskB) {
-  const W = 1200, H = 1700, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const W = 1200, H = 1900, c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d'), s = result.scene, cm = v => (v / 10).toFixed(1).replace(/\.0$/, '');
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
   text(g, 'Mirrorlie: how to view your object', 60, 96, 52, INK, 700);
@@ -54,7 +54,7 @@ export async function viewCard(view, result, maskA, maskB) {
     text(g, label === 'You see' ? 'straight on' : 'in the mirror behind it', x + 210, 895, 28, SOFT);
   }
   // side view sketch with the real numbers
-  const ox = 140, ty = 1270; // table line
+  const ox = 140, ty = 1360; // table line
   g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(80, ty); g.lineTo(1120, ty); g.stroke();
   const depth = 230, hgt = Math.min(150, depth * s.size[2] / Math.max(1, s.size[1])), gx = ox + 360, mx = gx + depth + 120;
   g.fillStyle = ACC; g.beginPath(); g.moveTo(gx, ty); g.lineTo(gx, ty - hgt * 0.55); g.lineTo(gx + depth, ty - hgt); g.lineTo(gx + depth, ty); g.closePath(); g.fill();
@@ -63,7 +63,7 @@ export async function viewCard(view, result, maskA, maskB) {
   text(g, `at least ${cm(s.mirrorHeight)} cm tall`, mx + 26, ty - 195, 26, SOFT);
   text(g, `and ${cm(s.mirrorWidth)} cm wide`, mx + 26, ty - 163, 26, SOFT);
   g.strokeStyle = SOFT; g.lineWidth = 2; g.setLineDash([10, 8]);
-  const px = ox, py = ty - 330, aimX = gx + depth * 0.45, aimY = ty - hgt * 0.6;
+  const px = ox, py = ty - 280, aimX = gx + depth * 0.45, aimY = ty - hgt * 0.6;
   g.beginPath(); g.moveTo(px + 40, py + 30); g.lineTo(aimX, aimY); g.stroke(); g.setLineDash([]);
   g.fillStyle = INK; g.beginPath(); g.roundRect(px - 10, py - 40, 50, 90, 8); g.fill(); // the phone
   text(g, `${cm(s.distance)} cm`, (px + aimX) / 2 - 40, (py + aimY) / 2 - 18, 30, INK, 700);
@@ -72,7 +72,7 @@ export async function viewCard(view, result, maskA, maskB) {
   text(g, `${cm(s.gap)} cm gap`, (gx + depth + mx) / 2, ty + 62, 26, INK, 600, 'center');
   text(g, `object ${cm(s.size[0])} x ${cm(s.size[1])} x ${cm(s.size[2])} cm`, gx + depth / 2, ty + 100, 24, SOFT, 400, 'center');
   // steps
-  let y = 1430;
+  let y = 1510;
   const steps = [
     'Stand a mirror upright on a table. Put the object in front of it, back edge toward the mirror, with the gap above.',
     'Colour the orange tops with a marker (or print them in a second colour) so the shapes stand out.',

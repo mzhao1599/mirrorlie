@@ -71,7 +71,8 @@ for (const [ka, kb] of plan) {
   const t = performance.now(), r = build(mA, mB, { size: pick([30, 50, 80, 80, 120, 200]) }), ms = performance.now() - t;
   writeFileSync(file, stl(r.mesh));
   const c = checkTris(readSTL(new Uint8Array(readFileSync(file))));
-  const row = { kinds: `${ka}/${kb}`, ok: r.ok, error: r.error || null, ms: +ms.toFixed(1), ...c, score: [r.views.a.score, r.views.b.score].map(v => +v.toFixed(2)) };
+  const { ok: watertight, ...check } = c;
+  const row = { kinds: `${ka}/${kb}`, built: r.ok, watertight, error: r.error || null, ms: +ms.toFixed(1), ...check, score: [r.views.a.score, r.views.b.score].map(v => +v.toFixed(2)) };
   rows.push(row);
   // a pass: watertight single shell from disk; a plain plate (ok: false) is only allowed when a pad is truly empty
   const emptyIn = !r.ok && !r.error;
@@ -79,8 +80,8 @@ for (const [ka, kb] of plan) {
   else if (!r.ok && !emptyIn) { fails++; console.log('FAIL (fallback)', JSON.stringify(row)); }
 }
 const ms = rows.map(r => r.ms).sort((a, b) => a - b), q = p => ms[Math.min(ms.length - 1, Math.floor(p * ms.length))];
-const summary = { pairs: rows.length, fails, watertightSingleShell: rows.filter(r => r.ok !== undefined && r.edgesNot2 === 0 && r.shells === 1 && r.pinched === 0 && r.directedDup === 0 && r.degenerate === 0).length,
-  plainPlateForEmptyInput: rows.filter(r => !r.ok).length, msMedian: q(0.5), msP95: q(0.95), msWorst: ms[ms.length - 1],
+const summary = { pairs: rows.length, fails, watertightSingleShell: rows.filter(r => r.watertight && r.shells === 1).length,
+  plainPlateForEmptyInput: rows.filter(r => !r.built).length, msMedian: q(0.5), msP95: q(0.95), msWorst: ms[ms.length - 1],
   worstPair: rows.reduce((a, b) => (b.ms > a.ms ? b : a)).kinds, maxTriangles: Math.max(...rows.map(r => r.triangles)) };
 console.log(JSON.stringify(summary));
 if (OUT) writeFileSync(OUT, JSON.stringify({ summary, rows }, null, 1));

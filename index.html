@@ -118,7 +118,7 @@ footer a { color: inherit; }
       <button class="go" id="toMirror">Object → mirror</button><button id="toEye">Phone's view</button><button id="toSide">Side</button>
     </div>
     <div class="row" style="margin-top:6px" role="group" aria-label="Look">
-      <button class="small" data-look="printed" aria-pressed="true">As printed</button><button class="small" data-look="marker" aria-pressed="false">Marker on the top edge</button>
+      <button class="small" data-look="printed" aria-pressed="false">As printed</button><button class="small" data-look="marker" aria-pressed="true">Marker on the top edge</button>
     </div>
     <div class="row" style="margin-top:6px" role="group" aria-label="Phone distance">
       <span class="dist">Phone at</span><button class="small" data-dist="300">30 cm</button><button class="small" data-dist="350">35 cm</button><button class="small" data-dist="450">45 cm</button><button class="small" data-dist="design" id="distA"></button>
@@ -136,7 +136,7 @@ footer a { color: inherit; }
 // Versioned module URLs: bump VERSION on every deploy. Every module in MODULES loads as name.js?v=VERSION through
 // the import map, so a page never mixes files from two deploys. tools/release.mjs sets RELEASE = true in
 // dist/index.html: a release keeps every file under r/<VERSION>/, so relative imports stay inside one deploy by path.
-const VERSION = '2026-12-14.2';
+const VERSION = '2026-12-14.3';
 const RELEASE = false;
 const MODULES = ['app', 'core', 'shapes', 'export', 'zip', 'save', 'viewer', 'share', 'card', 'config'];
 function oops(err) {

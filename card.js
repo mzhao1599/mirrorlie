@@ -74,7 +74,7 @@ export async function viewCard(view, result, maskA, maskB) {
     : 'Stand a mirror exactly upright: with your phone held flat against the mirror, a level app (iPhone: Measure, Level) should read 0°.';
   const steps = [
     `${lean} Put the object ${cm(s.gap)} cm in front of it, the arrow on its base pointing at the mirror.`,
-    'Optional: colour the top faces with a dark marker. In one colour the shapes only show in a low light from behind you; marked tops read clearly in ordinary room light.',
+    'Colour the top faces with a dark marker. This step matters: in one colour the shapes only show in a low light from behind you; marked tops read clearly in ordinary room light.',
     `Hold the phone ${cm(s.distance)} cm from the object (30 to 45 cm still works), looking down at about ${s.elevation}°, centred. Move it slowly until both shapes snap into place.`,
   ];
   steps.forEach((st, i) => { text(g, `${i + 1}.`, 60, y, 27, ACC, 700); y = wrap(g, st, 100, y, 1040, 27, 35) + 8; });

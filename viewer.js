@@ -36,7 +36,7 @@ export function createViewer(host) {
   scene.add(hemi, sun, sun.target);
   const table = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: 0xcaa883, roughness: 0.9 }));
   table.rotation.x = -Math.PI / 2; table.position.y = -0.05; table.receiveShadow = true; scene.add(table);
-  let look = 'printed';
+  let look = 'marker';
   const camera = new THREE.PerspectiveCamera(30, 1, 1, 5000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.48; controls.minDistance = 60; controls.maxDistance = 1500;

@@ -4,8 +4,11 @@
 // target box grown 15% on every side), the window is split at its Otsu threshold and one side is "the shape" (the
 // brighter or the darker side, whichever matches: a shape may read light on dark or dark on light). IoU against the
 // target, per view. The sun is the 3D view's as-printed sun (SUN below, the same numbers as viewer.js).
-// Also the same with the tops coloured with a dark marker (15% of the plastic's brightness; the card's optional step) under
-// soft room light (MARKER_SUN), for comparison. Reports; not graded.
+// Also the same with the tops coloured with a marker (dark: 15% of the plastic's brightness; orange: 40%, the view's
+// marker look) under soft room light (MARKER_SUN), for comparison. A PROXY: these lights are not the viewer's lights.
+// History: the bright-side-only rule (first run, IoU 0.06-0.30) was replaced by either-side after a back-lit mirror
+// view read dark on light; SUN was picked by --sweep on the first 5 pairs; the marker light was the third tried
+// (az 20/el 60/ambient 0.8 at 40% and 15% gave B min 0.43-0.44). Reports; not graded.
 // usage: node test/printed.mjs [out.json] [--sweep]   (--sweep: also try other suns and print the best)
 import { writeFileSync } from 'fs';
 import { build, LABELS } from '../core.js';
@@ -29,7 +32,7 @@ function otsu(v) {
   return lo + (th + 1) / 256 * (hi - lo);
 }
 
-export function printedIoU(a, b, sun = SUN, marker = false) {
+export function printedIoU(a, b, sun = SUN, marker = 0) { // marker: the tops' brightness as a share of the plastic's (0: none)
   const mA = shapeMask(a), mB = shapeMask(b), r = build(mA, mB), s = r.scene;
   const obj = readSTL(stl(r.mesh)), T = 600, tris = new Float32Array(obj.length + 18);
   tris.set(obj); tris.set([-T, -T, 0, T, -T, 0, T, T, 0, -T, -T, 0, T, T, 0, -T, T, 0], obj.length); // the table
@@ -69,7 +72,7 @@ export function printedIoU(a, b, sun = SUN, marker = false) {
       const vq = isM ? refl(q) : q, vn = isM ? reflDir(nn) : nn, tt = dot(sub(vq, eye.eye), vn) / dot(dir, vn);
       const vhit = [0, 1, 2].map(k => eye.eye[k] + dir[k] * tt), hit = isM ? refl(vhit) : vhit, viewer = isM ? refl(eye.eye) : eye.eye;
       if (dot(nn, sub(viewer, hit)) < 0) nn = nn.map(c => -c);
-      lum[i] = (sun.ambient + (sun.k ?? 1) * Math.max(0, dot(nn, L)) * (lit(hit) ? 1 : 0)) * (marker && r.mesh.labels[real] === LABELS.TOP ? 0.15 : 1);
+      lum[i] = (sun.ambient + (sun.k ?? 1) * Math.max(0, dot(nn, L)) * (lit(hit) ? 1 : 0)) * (marker && r.mesh.labels[real] === LABELS.TOP ? marker : 1);
     }
     const ix = [];
     for (let y = Math.max(0, bb.y0 - gy); y < Math.min(win.H, bb.y1 + gy); y++) for (let x = Math.max(0, bb.x0 - gx); x < Math.min(win.W, bb.x1 + gx); x++) ix.push(y * win.W + x);
@@ -83,12 +86,12 @@ export function printedIoU(a, b, sun = SUN, marker = false) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const rows = [];
   for (const [a, b] of PAIRS) {
-    const r = printedIoU(a, b), m = printedIoU(a, b, MARKER_SUN, true);
-    rows.push({ pair: `${a}/${b}`, a: +r.a.toFixed(3), b: +r.b.toFixed(3), marker: { a: +m.a.toFixed(3), b: +m.b.toFixed(3) } });
-    console.log(`${a}/${b}`.padEnd(16), 'as printed IoU A', r.a.toFixed(3), 'B', r.b.toFixed(3), '| tops marked dark: A', m.a.toFixed(3), 'B', m.b.toFixed(3));
+    const r = printedIoU(a, b), m = printedIoU(a, b, MARKER_SUN, 0.15), o = printedIoU(a, b, MARKER_SUN, 0.4);
+    rows.push({ pair: `${a}/${b}`, a: +r.a.toFixed(3), b: +r.b.toFixed(3), marker: { a: +m.a.toFixed(3), b: +m.b.toFixed(3) }, orangeMarker: { a: +o.a.toFixed(3), b: +o.b.toFixed(3) } });
+    console.log(`${a}/${b}`.padEnd(16), 'as printed IoU A', r.a.toFixed(3), 'B', r.b.toFixed(3), '| dark marker: A', m.a.toFixed(3), 'B', m.b.toFixed(3), '| orange (40%): A', o.a.toFixed(3), 'B', o.b.toFixed(3));
   }
   const st = f => { const v = rows.map(f); return { min: +Math.min(...v).toFixed(3), mean: +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(3) }; };
-  const summary = { sun: SUN, markerSun: MARKER_SUN, asPrinted: { a: st(r => r.a), b: st(r => r.b) }, marker: { a: st(r => r.marker.a), b: st(r => r.marker.b) } };
+  const summary = { sun: SUN, markerSun: MARKER_SUN, asPrinted: { a: st(r => r.a), b: st(r => r.b) }, marker: { a: st(r => r.marker.a), b: st(r => r.marker.b) }, orangeMarker: { a: st(r => r.orangeMarker.a), b: st(r => r.orangeMarker.b) } };
   console.log(JSON.stringify(summary));
   if (process.argv.includes('--sweep')) for (const az of [0, 90, 150, 180, 210]) for (const el of [25, 40, 55, 70, 85]) {
     const sun = { az, el, ambient: SUN.ambient }, v = PAIRS.slice(0, 5).map(([a, b]) => printedIoU(a, b, sun));

@@ -1,17 +1,20 @@
 // "As printed" readability (lead L2): the print is one colour, so the shapes must read from light and shadow alone.
 // For 10 pairs: a one-colour render at the design eye (real object + reflection + table, each lit by one sun with a
 // shadow map, plus ambient light), then a label-free segmentation fixed in advance: within each shape's window (its
-// target box grown 15% on every side), pixels brighter than the window's Otsu threshold are "the shape". IoU against
-// the target, per view. The sun is the 3D view's as-printed sun (SUN below, the same numbers as viewer.js).
-// usage: node test/printed.mjs [out.json] [--sweep]   (--sweep: also try other suns and print the best; not graded)
+// target box grown 15% on every side), the window is split at its Otsu threshold and one side is "the shape" (the
+// brighter or the darker side, whichever matches: a shape may read light on dark or dark on light). IoU against the
+// target, per view. The sun is the 3D view's as-printed sun (SUN below, the same numbers as viewer.js).
+// Also the same with the tops coloured with a dark marker (15% of the plastic's brightness; the card's optional step) under
+// soft room light (MARKER_SUN), for comparison. Reports; not graded.
+// usage: node test/printed.mjs [out.json] [--sweep]   (--sweep: also try other suns and print the best)
 import { writeFileSync } from 'fs';
-import { build } from '../core.js';
+import { build, LABELS } from '../core.js';
 import { shapeMask } from '../shapes.js';
 import { stl } from '../export.js';
 import { readSTL } from './meshcheck.mjs';
 import { camera, render, target, iou, bbox } from './render.mjs';
 
-export const SUN = { az: 180, el: 50, ambient: 0.35 }; // az 0: from the eye's side, 180: from behind the object (mirror side)
+export const SUN = { az: 0, el: 25, ambient: 0.35 }, MARKER_SUN = { az: 0, el: 60, ambient: 1, k: 0.2 }; // marker: soft room light // az 0: from the eye's side, 180: from behind the object (mirror side)
 const PAIRS = [['heart', 'star'], ['circle', 'square'], ['arrowL', 'arrowR'], ['A', 'B'], ['F', 'R'], ['M', 'Z'], ['moon', 'star'], ['smile', 'heart'], ['triangle', 'circle'], ['2', '5']];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -29,12 +32,13 @@ function otsu(v) {
   return lo + (th + 1) / 256 * (hi - lo);
 }
 
-export function printedIoU(a, b, sun = SUN) {
+export function printedIoU(a, b, sun = SUN, marker = false) {
   const mA = shapeMask(a), mB = shapeMask(b), r = build(mA, mB), s = r.scene;
   const obj = readSTL(stl(r.mesh)), T = 600, tris = new Float32Array(obj.length + 18);
   tris.set(obj); tris.set([-T, -T, 0, T, -T, 0, T, T, 0, -T, -T, 0, T, T, 0, -T, T, 0], obj.length); // the table
   const n = tris.length / 9, zero = new Uint8Array(n), L = sunDir(sun);
   const mn = s.mirrorNormal, refl = p => { const d = 2 * ((p[1] - s.mirrorY) * mn[1] + p[2] * mn[2]); return [p[0], p[1] - d * mn[1], p[2] - d * mn[2]]; };
+  const reflDir = v => { const d = 2 * dot(v, mn); return [v[0] - d * mn[0], v[1] - d * mn[1], v[2] - d * mn[2]]; };
   const P = (t, k) => [tris[9 * t + 3 * k], tris[9 * t + 3 * k + 1], tris[9 * t + 3 * k + 2]];
   const normal = t => norm(cross(sub(P(t, 1), P(t, 0)), sub(P(t, 2), P(t, 0))));
   // shadow map: a far eye along the sun (nearly parallel rays) over the object's box
@@ -61,30 +65,34 @@ export function printedIoU(a, b, sun = SUN) {
     for (let y = 0; y < win.H; y++) for (let x = 0; x < win.W; x++) {
       const i = y * win.W + x, t = cls.tri[i];
       if (t < 0) continue;
-      const real = t % n, isM = t >= n; let nn = normal(real), q = P(real, 0);
-      // the eye ray hits the (reflected) triangle; shade the real point it shows
-      const u = win.u0 + (x + 0.5) * px, v = win.v1 - (y + 0.5) * px, dir = norm([u * eye.r[0] + v * eye.up[0] + eye.f[0], u * eye.r[1] + v * eye.up[1] + eye.f[1], u * eye.r[2] + v * eye.up[2] + eye.f[2]]);
-      let o = eye.eye; if (isM) { o = refl(o); for (let k = 0; k < 3; k++); }
-      const dm = isM ? norm(sub(refl(add(eye.eye, dir)), refl(eye.eye))) : dir;
-      const tt = dot(sub(q, o), nn) / dot(dm, nn), hit = [o[0] + dm[0] * tt, o[1] + dm[1] * tt, o[2] + dm[2] * tt];
-      if (dot(nn, dm) > 0) nn = nn.map(x => -x);
-      lum[i] = sun.ambient + Math.max(0, dot(nn, L)) * (lit(hit) ? 1 : 0);
+      const real = t % n, isM = t >= n, q = P(real, 0);
+      let nn = normal(real);
+      // the eye ray hits the reflected triangle; shade the real point it shows, as seen from the reflected eye
+      const u = win.u0 + (x + 0.5) * px, v = win.v1 - (y + 0.5) * px, dir = [0, 1, 2].map(k => u * eye.r[k] + v * eye.up[k] + eye.f[k]);
+      const vq = isM ? refl(q) : q, vn = isM ? reflDir(nn) : nn, tt = dot(sub(vq, eye.eye), vn) / dot(dir, vn);
+      const vhit = [0, 1, 2].map(k => eye.eye[k] + dir[k] * tt), hit = isM ? refl(vhit) : vhit, viewer = isM ? refl(eye.eye) : eye.eye;
+      if (dot(nn, sub(viewer, hit)) < 0) nn = nn.map(c => -c);
+      lum[i] = (sun.ambient + (sun.k ?? 1) * Math.max(0, dot(nn, L)) * (lit(hit) ? 1 : 0)) * (marker && r.mesh.labels[real] === LABELS.TOP ? 0.15 : 1);
     }
     const ix = [];
     for (let y = Math.max(0, bb.y0 - gy); y < Math.min(win.H, bb.y1 + gy); y++) for (let x = Math.max(0, bb.x0 - gx); x < Math.min(win.W, bb.x1 + gx); x++) ix.push(y * win.W + x);
-    const th = otsu(ix.map(i => lum[i])), seg = new Uint8Array(win.W * win.H), tw = new Uint8Array(win.W * win.H);
-    for (const i of ix) { seg[i] = lum[i] > th ? 1 : 0; tw[i] = tg[i]; }
-    out[key] = iou(seg, tw);
+    const th = otsu(ix.map(i => lum[i])), seg = new Uint8Array(win.W * win.H), inv = new Uint8Array(win.W * win.H), tw = new Uint8Array(win.W * win.H);
+    for (const i of ix) { seg[i] = lum[i] > th ? 1 : 0; inv[i] = 1 - seg[i]; tw[i] = tg[i]; }
+    out[key] = Math.max(iou(seg, tw), iou(inv, tw)); out[key + 'Dark'] = iou(inv, tw) > iou(seg, tw);
     out[key + 'Img'] = { W: win.W, H: win.H, lum, tg };
   }
   return out;
 }
-const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const rows = [];
-  for (const [a, b] of PAIRS) { const r = printedIoU(a, b); rows.push({ pair: `${a}/${b}`, a: +r.a.toFixed(3), b: +r.b.toFixed(3) }); console.log(`${a}/${b}`.padEnd(16), 'as printed IoU A', r.a.toFixed(3), 'B', r.b.toFixed(3)); }
-  const summary = { sun: SUN, minA: Math.min(...rows.map(r => r.a)), minB: Math.min(...rows.map(r => r.b)), meanA: rows.reduce((s, r) => s + r.a, 0) / rows.length, meanB: rows.reduce((s, r) => s + r.b, 0) / rows.length };
+  for (const [a, b] of PAIRS) {
+    const r = printedIoU(a, b), m = printedIoU(a, b, MARKER_SUN, true);
+    rows.push({ pair: `${a}/${b}`, a: +r.a.toFixed(3), b: +r.b.toFixed(3), marker: { a: +m.a.toFixed(3), b: +m.b.toFixed(3) } });
+    console.log(`${a}/${b}`.padEnd(16), 'as printed IoU A', r.a.toFixed(3), 'B', r.b.toFixed(3), '| tops marked dark: A', m.a.toFixed(3), 'B', m.b.toFixed(3));
+  }
+  const st = f => { const v = rows.map(f); return { min: +Math.min(...v).toFixed(3), mean: +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(3) }; };
+  const summary = { sun: SUN, markerSun: MARKER_SUN, asPrinted: { a: st(r => r.a), b: st(r => r.b) }, marker: { a: st(r => r.marker.a), b: st(r => r.marker.b) } };
   console.log(JSON.stringify(summary));
   if (process.argv.includes('--sweep')) for (const az of [0, 90, 150, 180, 210]) for (const el of [25, 40, 55, 70, 85]) {
     const sun = { az, el, ambient: SUN.ambient }, v = PAIRS.slice(0, 5).map(([a, b]) => printedIoU(a, b, sun));

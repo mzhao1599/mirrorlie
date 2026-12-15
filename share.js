@@ -39,13 +39,14 @@ function painter(view) {
 
 async function viaWebCodecs(view, p, onProgress) {
   if (!globalThis.VideoEncoder) return null;
+  const muxerP = import(MUXER); muxerP.catch(() => {}); // fetch while the codecs are probed
   let cfg = null;
   for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']) {
     const c = { codec, width: W, height: H, framerate: FPS, bitrate: 4e6, avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; } } catch {}
   }
   if (!cfg) return null;
-  const { Muxer, ArrayBufferTarget } = await import(MUXER);
+  const { Muxer, ArrayBufferTarget } = await muxerP;
   const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: 'in-memory', firstTimestampBehavior: 'offset', video: { codec: 'avc', width: W, height: H, frameRate: FPS } });
   let err = null;
   const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { err = e; } });

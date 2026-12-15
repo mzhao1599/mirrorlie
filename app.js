@@ -3,6 +3,7 @@ import { build } from './core.js';
 import { RES, emptyMask, strokePaths, fillEnclosed, glyphMask, presetMask, PAIRS, PRESETS, hasGlyph } from './shapes.js';
 import { stl, threeMF } from './export.js';
 import { saveFile } from './save.js';
+import { SITE_URL } from './config.js';
 
 const $ = id => document.getElementById(id);
 const BRUSH = 14; // px of the 256 px mask
@@ -34,16 +35,22 @@ function refresh(p) {
     if ($('fill').checked) fillEnclosed(s);
     for (let i = 0; i < m.data.length; i++) m.data[i] = Math.max(m.data[i], s.data[i]);
   }
-  p.mask = m; paint(p);
+  p.mask = m; p.pic = picture(m, p.color); paint(p);
+}
+// the mask as a coloured RES x RES canvas, made once per change, not on every pointer move
+function picture(mask, color) {
+  const im = new ImageData(RES, RES), [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+  for (let i = 0; i < RES * RES; i++) { const a = mask.data[i]; if (a > 0) { const o = 4 * i; im.data[o] = r; im.data[o + 1] = g; im.data[o + 2] = b; im.data[o + 3] = Math.round(255 * Math.min(1, a)); } }
+  const t = new OffscreenCanvas(RES, RES); t.getContext('2d').putImageData(im, 0, 0);
+  return t;
 }
 function paint(p) {
   const c = p.canvas, d = Math.min(devicePixelRatio, 2), w = Math.round(c.clientWidth * d);
   if (!w) return;
   if (c.width !== w) { c.width = c.height = w; }
-  const g = c.getContext('2d'), im = new ImageData(RES, RES), [r, gg, b] = [1, 3, 5].map(i => parseInt(p.color.slice(i, i + 2), 16));
-  for (let i = 0; i < RES * RES; i++) { const a = p.mask.data[i]; if (a > 0) im.data.set([r, gg, b, Math.round(255 * Math.min(1, a))], 4 * i); }
-  const t = new OffscreenCanvas(RES, RES); t.getContext('2d').putImageData(im, 0, 0);
-  g.clearRect(0, 0, w, w); g.imageSmoothingEnabled = true; g.drawImage(t, 0, 0, w, w);
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, w, w); g.imageSmoothingEnabled = true;
+  if (p.pic) g.drawImage(p.pic, 0, 0, w, w);
   const live = p.live; // the stroke being drawn, before it is rasterised
   if (live) {
     g.strokeStyle = p.color; g.lineWidth = BRUSH * w / RES; g.lineCap = g.lineJoin = 'round';
@@ -81,6 +88,7 @@ $('size').addEventListener('input', e => { state.size = +e.target.value; $('size
 let timer = 0;
 function schedule() { clearTimeout(timer); timer = setTimeout(rebuild, 40); }
 function rebuild() {
+  clearTimeout(timer);
   const r = build(pads.a.mask, pads.b.mask, { size: state.size });
   state.result = r;
   state.view?.show(r);
@@ -120,7 +128,7 @@ $('dlClip').addEventListener('click', () => withView('clip', async () => {
   if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer: coarse)').matches) {
     say('Clip ready.');
     const b = Object.assign(document.createElement('button'), { className: 'go', textContent: 'Share the clip' });
-    b.onclick = () => navigator.share({ files: [f], text: 'One object, two shapes: maxzhao.us/mirrorlie' }).catch(() => saveFile(f, f.name));
+    b.onclick = () => navigator.share({ files: [f], text: `One object, two shapes: ${SITE_URL}` }).catch(() => saveFile(f, f.name));
     $('status').append(' ', b);
   } else { saveFile(f, f.name); say(`Clip saved (${(f.size / 1e6).toFixed(1)} MB ${f.name.split('.').pop().toUpperCase()}).`); }
 }));

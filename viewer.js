@@ -9,6 +9,7 @@ import { LABELS } from './core.js';
 
 const W3 = (p, k = 1) => new THREE.Vector3(p[0] * k, p[2] * k, -p[1] * k);
 const COLORS = { [LABELS.TOP]: 0xff6a3d, [LABELS.BASE]: 0xd9d0c3, default: 0xf1ece4 };
+const LINEAR = Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, new THREE.Color().setHex(v).convertSRGBToLinear()]));
 const ease = x => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
 export function createViewer(host) {
@@ -71,10 +72,10 @@ export function createViewer(host) {
     info = result;
     if (body) { scene.remove(body); body.geometry.dispose(); }
     const { positions: P, indices: I, labels: L } = result.mesh, n = I.length;
-    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const v = I[i] * 3; pos[3 * i] = P[v]; pos[3 * i + 1] = P[v + 2]; pos[3 * i + 2] = -P[v + 1];
-      c.setHex(COLORS[L[(i / 3) | 0]] ?? COLORS.default).convertSRGBToLinear(); col.set([c.r, c.g, c.b], 3 * i);
+      const c = LINEAR[L[(i / 3) | 0]] ?? LINEAR.default; col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -83,7 +84,7 @@ export function createViewer(host) {
     const s = result.scene;
     if (!s) { want(); return; }
     const mw = Math.max(s.mirrorWidth * 1.4, s.size[0] * 2.2, 160), mh = Math.max(s.mirrorHeight * 1.25, 120);
-    if (mirror) { scene.remove(mirror, frame); mirror.dispose?.(); frame.geometry.dispose(); }
+    if (mirror) { scene.remove(mirror, frame); mirror.geometry.dispose(); mirror.dispose?.(); frame.geometry.dispose(); frame.material.dispose(); }
     const dpr = renderer.getPixelRatio();
     mirror = new Reflector(new THREE.PlaneGeometry(mw, mh), { color: 0xc8d0d8, textureWidth: 1024 * dpr, textureHeight: 1024 * dpr * mh / mw, clipBias: 0.003 });
     mirror.position.set(0, mh / 2, -s.mirrorY);

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mirrorlie: draw two shapes, print one object that is both</title>
+<meta name="description" content="Draw two shapes (or type two letters). Get a 3D-printable object that looks like the first shape, while a mirror behind it shows the second.">
+<!-- Social card. Crawlers don't run JS, so the address is written out here. og.png is a real render from the page's
+     3D view plus the title (1200 x 630); tools/release.mjs also copies it to the dist root. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Mirrorlie">
+<meta property="og:title" content="Mirrorlie: one object, two shapes (one of them in the mirror)">
+<meta property="og:description" content="Draw two shapes. Get a 3D-printable object that is the first shape, and the second in a mirror. Exact projective geometry, in your browser.">
+<meta property="og:url" content="https://maxzhao.us/mirrorlie/">
+<meta property="og:image" content="https://maxzhao.us/mirrorlie/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Mirrorlie title beside a 3D render: an orange heart on an object, and a star in the mirror behind it">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Mirrorlie: one object, two shapes (one of them in the mirror)">
+<meta name="twitter:description" content="Draw two shapes. Get a 3D-printable object that is the first shape, and the second in a mirror.">
+<meta name="twitter:image" content="https://maxzhao.us/mirrorlie/og.png">
+<style>
+:root { --ink: #17212b; --soft: #5a6773; --line: #d5dde4; --bg: #f5f7f9; --card: #fff; --acc: #ff6a3d; --acc2: #e2532a; --b: #2f7dd8; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+header { padding: 14px 16px 4px; }
+h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; }
+h1 span { color: var(--acc); }
+.sub { margin: 2px 0 0; color: var(--soft); font-size: .95rem; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 8px 12px 20px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+#pads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pad h2 { margin: 0 0 6px; font-size: .95rem; font-weight: 650; }
+.pad h2 small { display: block; font-weight: 400; color: var(--soft); font-size: .8rem; }
+.pad canvas { display: block; width: 100%; aspect-ratio: 1; border: 1.5px dashed #b9c4ce; border-radius: 10px; background: #fbfcfd; touch-action: none; cursor: crosshair; }
+.pad .row { margin-top: 6px; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+button { font: inherit; font-size: .92rem; font-weight: 600; border-radius: 9px; padding: 8px 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; min-height: 38px; }
+button:disabled { opacity: .5; cursor: default; }
+button.go { background: var(--acc); color: #fff; border-color: var(--acc); }
+button.go:active { background: var(--acc2); }
+button.small { padding: 4px 10px; min-height: 32px; font-size: .85rem; }
+#presets { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 2px; scrollbar-width: none; }
+#presets button { flex: none; border-radius: 999px; font-weight: 500; }
+.letters { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.letters #letters { width: 96px; font: inherit; font-size: 1.1rem; font-weight: 700; letter-spacing: .3em; text-transform: uppercase; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+.letters label, .opt { color: var(--soft); font-size: .88rem; }
+.opt { display: inline-flex; gap: 6px; align-items: center; }
+#view { position: relative; height: 340px; border-radius: 10px; overflow: hidden; background: #e9eef2; touch-action: none; }
+#view canvas { display: block; width: 100%; height: 100%; }
+#viewMsg { position: absolute; inset: auto 8px 8px 8px; font-size: .85rem; color: var(--soft); }
+.scores { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; margin-top: 10px; font-size: .9rem; }
+.bar { height: 8px; background: #edf1f4; border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--acc); }
+#hints { margin: 8px 0 0; padding-left: 18px; color: #7a4a16; font-size: .88rem; }
+#facts { margin: 8px 0 0; color: var(--soft); font-size: .88rem; overflow-wrap: anywhere; }
+input[type=range] { flex: 1 1 140px; }
+#status { min-height: 1.3em; margin: 8px 0 0; color: var(--soft); font-size: .88rem; }
+footer { padding: 0 16px 24px; color: var(--soft); font-size: .85rem; }
+footer a { color: inherit; }
+@media (min-width: 900px) {
+  main { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; }
+  #left { grid-column: 1; } #right { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 8px; }
+  #view { height: 480px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mirror<span>lie</span></h1>
+  <p class="sub">Draw two shapes. Get one object that looks like the first, while the mirror behind it shows the second.</p>
+</header>
+<main>
+  <div id="left">
+    <section class="card">
+      <div id="pads">
+        <div class="pad"><h2>What you see <small>looking at the object</small></h2><canvas id="padA" aria-label="Drawing pad: what you see"></canvas>
+          <div class="row"><button class="small" data-undo="a">Undo</button><button class="small" data-clear="a">Clear</button></div></div>
+        <div class="pad"><h2>What the mirror sees <small>its reflection</small></h2><canvas id="padB" aria-label="Drawing pad: what the mirror sees"></canvas>
+          <div class="row"><button class="small" data-undo="b">Undo</button><button class="small" data-clear="b">Clear</button></div></div>
+      </div>
+      <div id="presets" role="group" aria-label="Presets"></div>
+      <div class="letters">
+        <label for="letters">Type two letters or digits</label>
+        <input id="letters" maxlength="2" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="MZ">
+        <label class="opt"><input type="checkbox" id="fill" checked> fill what you circle</label>
+      </div>
+    </section>
+    <section class="card" id="exports" style="margin-top:12px">
+      <div class="row">
+        <label for="size" style="font-size:.92rem">Size</label>
+        <input id="size" type="range" min="40" max="160" step="5" value="80">
+        <b id="sizeOut">80 mm</b>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="go" id="dlSTL">STL</button><button class="go" id="dl3MF">3MF</button>
+        <button id="dlCard">How-to-view card</button><button id="dlClip">Share clip</button>
+      </div>
+      <p id="status" aria-live="polite"></p>
+    </section>
+  </div>
+  <section class="card" id="right">
+    <div id="view"><p id="viewMsg"></p></div>
+    <div class="row" style="margin-top:8px">
+      <button class="go" id="toMirror">Object → mirror</button><button id="toEye">Phone's view</button><button id="toSide">Side</button>
+    </div>
+    <div class="scores">
+      <span>Straight on</span><span class="bar"><i id="barA"></i></span><b id="scoreA">–</b>
+      <span>In the mirror</span><span class="bar"><i id="barB"></i></span><b id="scoreB">–</b>
+    </div>
+    <ul id="hints"></ul>
+    <p id="facts"></p>
+  </section>
+</main>
+<footer>The idea is Kokichi Sugihara's ambiguous cylinders; this page solves it exactly for a phone held at arm's length. Code: <a href="https://github.com/mzhao1599/mirrorlie">github.com/mzhao1599/mirrorlie</a></footer>
+<script>
+// Versioned module URLs: bump VERSION on every deploy. Every module in MODULES loads as name.js?v=VERSION through
+// the import map, so a page never mixes files from two deploys. tools/release.mjs sets RELEASE = true in
+// dist/index.html: a release keeps every file under r/<VERSION>/, so relative imports stay inside one deploy by path.
+const VERSION = '2026-12-14.1';
+const RELEASE = false;
+const MODULES = ['app', 'core', 'shapes', 'export', 'zip', 'save', 'viewer', 'share', 'card', 'config'];
+function oops(err) {
+  console.error('mirrorlie:', err);
+  const s = document.getElementById('status'), text = String(err && (err.message || err));
+  if (!s || /ResizeObserver/.test(text)) return;
+  s.textContent = /does not provide an export|import not found|binding name|dynamically imported module|Importing a module script failed|could not load/i.test(text)
+    ? 'The page was just updated, or a file failed to load. Reload the page.' : 'Something went wrong (details in the browser console). Reload the page if it stops working.';
+}
+addEventListener('error', e => oops(e.error || e.message));
+addEventListener('unhandledrejection', e => oops(e.reason));
+const map = { imports: { three: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', 'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/' } };
+if (!RELEASE) for (const m of MODULES) map.imports[`./${m}.js`] = `./${m}.js?v=${VERSION}`;
+document.head.append(Object.assign(document.createElement('script'), { type: 'importmap', textContent: JSON.stringify(map) }));
+document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: RELEASE ? `./r/${VERSION}/app.js` : `./app.js?v=${VERSION}`, onerror: () => oops(new Error('app.js could not load')) }));
+</script>
+</body>
+</html>

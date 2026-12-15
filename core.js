@@ -69,7 +69,7 @@ function shrink(m, f) { // box-average by an integer factor
 // Image placement of a mask: u = uc + (mx - cx) sx, v = vc - (my - cy) sy  (u, v: tangent-plane photo coordinates)
 function boxPlace(info, uc, vc, width, o) {
   const asp = info.bh / info.bw, a = clamp(asp, o.minAspect, o.maxAspect);
-  return { uc, vc, sx: width / info.bw, sy: width * a / info.bh, cx: info.cx, cy: info.cy, stretch: Math.max(asp / a, a / asp) };
+  return { uc, vc, sx: width / info.bw, sy: width * a / info.bh, cx: info.cx, cy: info.cy, w: width, h: width * a, stretch: Math.max(asp / a, a / asp) };
 }
 function phiRange(info, p, E) {
   let lo = Infinity, hi = -Infinity;

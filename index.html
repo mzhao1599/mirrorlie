@@ -15,13 +15,16 @@
 <meta property="og:image" content="https://maxzhao.us/mirrorlie/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Mirrorlie title beside a 3D render: an orange heart on an object, and a star in the mirror behind it">
+<meta property="og:image:alt" content="Mirrorlie title beside a 3D render: a heart on an object (tops coloured with a marker), and a star in the mirror behind it">
+<link rel="canonical" href="https://maxzhao.us/mirrorlie/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='18' width='16' height='10' rx='2' fill='%23c2410c'/%3E%3Crect x='22' y='3' width='6' height='26' rx='1' fill='%232f7dd8'/%3E%3C/svg%3E">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Mirrorlie: one object, two shapes (one of them in the mirror)">
 <meta name="twitter:description" content="Draw two shapes. Get a 3D-printable object that is the first shape, and the second in a mirror.">
 <meta name="twitter:image" content="https://maxzhao.us/mirrorlie/og.png">
 <style>
-:root { --ink: #17212b; --soft: #5a6773; --line: #d5dde4; --bg: #f5f7f9; --card: #fff; --acc: #ff6a3d; --acc2: #e2532a; --b: #2f7dd8; }
+:root { --ink: #17212b; --soft: #5a6773; --line: #d5dde4; --bg: #f5f7f9; --card: #fff; --acc: #c2410c; --acc2: #9a3412; --b: #2f7dd8; }
+/* --acc: white text on it 5.2:1, as text on --bg 4.8:1 (WCAG AA) */
 * { box-sizing: border-box; }
 body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
 header { padding: 14px 16px 4px; }
@@ -47,7 +50,10 @@ button.small { padding: 4px 10px; min-height: 32px; font-size: .85rem; }
 .letters #letters { width: 96px; font: inherit; font-size: 1.1rem; font-weight: 700; letter-spacing: .3em; text-transform: uppercase; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
 .letters label, .opt { color: var(--soft); font-size: .88rem; }
 .opt { display: inline-flex; gap: 6px; align-items: center; }
-#view { position: relative; height: 340px; border-radius: 10px; overflow: hidden; background: #e9eef2; touch-action: none; }
+#view { position: relative; height: min(340px, 46vh); border-radius: 10px; overflow: hidden; background: #e9eef2; touch-action: none; }
+#lookTag { position: absolute; left: 8px; top: 8px; margin: 0; padding: 3px 8px; border-radius: 6px; background: #ffffffd9; font-size: .8rem; font-weight: 600; }
+button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.dist { color: var(--soft); font-size: .88rem; }
 #view canvas { display: block; width: 100%; height: 100%; }
 #viewMsg { position: absolute; inset: auto 8px 8px 8px; font-size: .85rem; color: var(--soft); }
 .scores { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; margin-top: 10px; font-size: .9rem; }
@@ -59,6 +65,7 @@ input[type=range] { flex: 1 1 140px; }
 #status { min-height: 1.3em; margin: 8px 0 0; color: var(--soft); font-size: .88rem; }
 footer { padding: 0 16px 24px; color: var(--soft); font-size: .85rem; }
 footer a { color: inherit; }
+@media (max-width: 899px) { #right { order: -1; } } /* phones: the 3D view (the hook) first, the pads under it */
 @media (min-width: 900px) {
   main { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; }
   #left { grid-column: 1; } #right { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 8px; }
@@ -75,10 +82,10 @@ footer a { color: inherit; }
   <div id="left">
     <section class="card">
       <div id="pads">
-        <div class="pad"><h2>What you see <small>looking at the object</small></h2><canvas id="padA" aria-label="Drawing pad: what you see"></canvas>
-          <div class="row"><button class="small" data-undo="a">Undo</button><button class="small" data-clear="a">Clear</button></div></div>
-        <div class="pad"><h2>What the mirror sees <small>its reflection</small></h2><canvas id="padB" aria-label="Drawing pad: what the mirror sees"></canvas>
-          <div class="row"><button class="small" data-undo="b">Undo</button><button class="small" data-clear="b">Clear</button></div></div>
+        <div class="pad"><h2>What you see <small>looking at the object</small></h2><canvas id="padA" role="img" aria-label="Drawing pad: what you see. Draw with a finger or the mouse."></canvas>
+          <div class="row"><button class="small" data-undo="a" aria-label="Undo, what you see">Undo</button><button class="small" data-clear="a" aria-label="Clear, what you see">Clear</button></div></div>
+        <div class="pad"><h2>What the mirror sees <small>its reflection</small></h2><canvas id="padB" role="img" aria-label="Drawing pad: what the mirror sees. Draw with a finger or the mouse."></canvas>
+          <div class="row"><button class="small" data-undo="b" aria-label="Undo, what the mirror sees">Undo</button><button class="small" data-clear="b" aria-label="Clear, what the mirror sees">Clear</button></div></div>
       </div>
       <div id="presets" role="group" aria-label="Presets"></div>
       <div class="letters">
@@ -93,6 +100,11 @@ footer a { color: inherit; }
         <input id="size" type="range" min="40" max="160" step="5" value="80">
         <b id="sizeOut">80 mm</b>
       </div>
+      <div class="row" style="margin-top:8px">
+        <label for="lean" style="font-size:.92rem">Mirror leans</label>
+        <input id="lean" type="range" min="0" max="10" step="1" value="0">
+        <b id="leanOut">upright</b>
+      </div>
       <div class="row" style="margin-top:10px">
         <button class="go" id="dlSTL">STL</button><button class="go" id="dl3MF">3MF</button>
         <button id="dlCard">How-to-view card</button><button id="dlClip">Share clip</button>
@@ -101,9 +113,15 @@ footer a { color: inherit; }
     </section>
   </div>
   <section class="card" id="right">
-    <div id="view"><p id="viewMsg"></p></div>
+    <div id="view" role="img" aria-label="3D view: the printed object on a table in front of its mirror. Drag to turn it."><p id="lookTag" hidden>Marker on the top edge</p><p id="viewMsg"></p></div>
     <div class="row" style="margin-top:8px">
       <button class="go" id="toMirror">Object → mirror</button><button id="toEye">Phone's view</button><button id="toSide">Side</button>
+    </div>
+    <div class="row" style="margin-top:6px" role="group" aria-label="Look">
+      <button class="small" data-look="printed" aria-pressed="true">As printed</button><button class="small" data-look="marker" aria-pressed="false">Marker on the top edge</button>
+    </div>
+    <div class="row" style="margin-top:6px" role="group" aria-label="Phone distance">
+      <span class="dist">Phone at</span><button class="small" data-dist="300">30 cm</button><button class="small" data-dist="350">35 cm</button><button class="small" data-dist="450">45 cm</button><button class="small" data-dist="design" id="distA"></button>
     </div>
     <div class="scores">
       <span>Straight on</span><span class="bar"><i id="barA"></i></span><b id="scoreA">–</b>
@@ -118,7 +136,7 @@ footer a { color: inherit; }
 // Versioned module URLs: bump VERSION on every deploy. Every module in MODULES loads as name.js?v=VERSION through
 // the import map, so a page never mixes files from two deploys. tools/release.mjs sets RELEASE = true in
 // dist/index.html: a release keeps every file under r/<VERSION>/, so relative imports stay inside one deploy by path.
-const VERSION = '2026-12-14.1';
+const VERSION = '2026-12-14.2';
 const RELEASE = false;
 const MODULES = ['app', 'core', 'shapes', 'export', 'zip', 'save', 'viewer', 'share', 'card', 'config'];
 function oops(err) {

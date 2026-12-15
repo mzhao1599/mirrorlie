@@ -18,7 +18,8 @@
 
 export const DEFAULTS = {
   size: 80,        // mm: longest side of the footprint
-  distance: 330,   // mm: eye to aim point. Picked for letter pairs seen from 30, 35 and 45 cm: worst IoU 0.84 (350: 0.51)
+  distance: 325,   // mm: eye to aim point. Picked for 10 letter pairs seen from 30, 35 and 45 cm (test/distance.mjs at
+                   // 400 px): worst IoU 0.82 (330: 0.81, 335: 0.71, 350: 0.42). Closer than ~29 cm falls off a cliff.
   elevation: 45,   // degrees the phone looks down
   plate: 2,        // mm base plate thickness
   minWall: 1.5,    // mm from the plate to the lowest top

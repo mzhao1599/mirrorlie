@@ -12,7 +12,7 @@ function at(r, mA, mB, dist) {
   const tris = readSTL(stl(r.mesh)), top = Array.from(r.mesh.labels, l => (l === LABELS.TOP ? 1 : 0));
   const { a: pA, b: pB } = r.placement, s = r.scene;
   const box = p => { const hw = p.sx * (mA.w + mB.w) / 4, hh = p.sy * (mA.h + mB.h) / 4; return [p.uc - hw, p.uc + hw, p.vc - hh, p.vc + hh]; };
-  const ba = box(pA), bb = box(pB), px = (ba[1] - ba[0]) / 300;
+  const ba = box(pA), bb = box(pB), px = (ba[1] - ba[0]) / +(process.env.RES || 400); // 400: accuracy.mjs
   const u0 = Math.min(ba[0], bb[0]) - 30 * px, u1 = Math.max(ba[1], bb[1]) + 30 * px, v0 = Math.min(ba[2], bb[2]) - 30 * px, v1 = Math.max(ba[3], bb[3]) + 30 * px;
   const win = { u0, v1, px, W: Math.ceil((u1 - u0) / px), H: Math.ceil((v1 - v0) / px) };
   const tA = target(mA, pA, win), tB = target(mB, pB, win);

@@ -1,5 +1,5 @@
 // Independent check of what the eye sees: a z-buffer rasteriser (no code shared with core.js's construction) draws
-// the solid and its mirror image (y -> 2 * mirrorY - y) from a pinhole eye, and reports which pixels show a real top
+// the solid and its mirror image from a pinhole eye, and reports which pixels show a real top
 // (view A) and which show a reflected top (view B). Photo coordinates are tangent-plane (u, v) like core.js.
 import { photoToMask } from '../core.js';
 
@@ -13,16 +13,18 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const norm = a => { const l = Math.hypot(...a); return a.map(x => x / l); };
 
 // tris: Float32Array of 9 floats per triangle; kind[0] / kind[1]: per triangle 0 other, 1 top, 2 fin, for the real
-// object and for its reflection. win: { u0, v1, px, W, H } (left edge, top edge, pixel size, width, height).
-// Returns per-pixel class: 0 nothing, 1 + kind for the real object, 4 + kind for the reflection.
-export function render(tris, kind, mirrorY, cam, win) {
-  const { W, H } = win, depth = new Float32Array(W * H), cls = new Uint8Array(W * H);
-  const n = tris.length / 9;
+// object and for its reflection. mirror: the plane y = mirror (a number), or a scene ({ mirrorY, mirrorNormal }: the
+// plane through the foot line (y = mirrorY, z = 0) with that unit normal). win: { u0, v1, px, W, H } (left edge, top
+// edge, pixel size, width, height). Returns per-pixel class: 0 nothing, 1 + kind for the real object, 4 + kind for the
+// reflection; cls.tri holds the triangle index per pixel (-1 none; + n for the reflection).
+export function render(tris, kind, mirror, cam, win) {
+  const { W, H } = win, depth = new Float32Array(W * H), cls = new Uint8Array(W * H), tri = new Int32Array(W * H).fill(-1);
+  const n = tris.length / 9, my = typeof mirror === 'number' ? mirror : mirror.mirrorY, mn = typeof mirror === 'number' ? [0, 1, 0] : mirror.mirrorNormal;
   for (const mirrored of [false, true]) for (let t = 0; t < n; t++) {
     const sx = [], sy = [], iz = [];
     for (let k = 0; k < 3; k++) {
       let x = tris[9 * t + 3 * k], y = tris[9 * t + 3 * k + 1], z = tris[9 * t + 3 * k + 2];
-      if (mirrored) y = 2 * mirrorY - y;
+      if (mirrored) { const d = 2 * ((y - my) * mn[1] + z * mn[2]); x -= d * mn[0]; y -= d * mn[1]; z -= d * mn[2]; }
       const d = [x - cam.eye[0], y - cam.eye[1], z - cam.eye[2]], zc = dot(d, cam.f);
       if (!(zc > 1e-6)) { sx.length = 0; break; }
       sx.push((dot(d, cam.r) / zc - win.u0) / win.px); sy.push((win.v1 - dot(d, cam.up) / zc) / win.px); iz.push(1 / zc);
@@ -40,9 +42,10 @@ export function render(tris, kind, mirrorY, cam, win) {
       const w2 = 1 - w0 - w1;
       if (w0 < 0 || w1 < 0 || w2 < 0) continue;
       const z = w0 * iz[0] + w1 * iz[1] + w2 * iz[2], i = y * W + x; // 1/depth is linear on screen
-      if (z > depth[i]) { depth[i] = z; cls[i] = c; }
+      if (z > depth[i]) { depth[i] = z; cls[i] = c; tri[i] = mirrored ? n + t : t; }
     }
   }
+  cls.tri = tri;
   return cls;
 }
 

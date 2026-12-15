@@ -24,6 +24,7 @@ export const DEFAULTS = {
   minWall: 1.5,    // mm from the plate to the lowest top
   margin: 3,       // mm of plate around the shapes
   gap: 12,         // mm, at least, from the object's back edge to the mirror
+  lean: 0,         // degrees the mirror leans back (top away from the object), 0-10
   columns: 240,    // slices across the shapes
   maxAspect: 1.6,  // shape height / width beyond this is squashed (the shape gets wider)
   minAspect: 0.2,
@@ -283,15 +284,15 @@ function profileFromKnots(ks) {
 const evalSeg = (P, s, t) => { const [ta, za] = P.V[P.segs[s].a], [tb, zb] = P.V[P.segs[s].b]; return za + (zb - za) * (t - ta) / (tb - ta); };
 
 // ---------------------------------------------------------------- mesh
-function makeMesh(cols, qs, T0, T1, zP, zBot, Hc) {
+function makeMesh(cols, qs, T0, T1, zP, zBot, Hc, W) {
   const pos = [], idx = [], lab = [], keys = new Map();
   const vert = (j, t, z) => {
     const key = j * KEY_J + (t + KEY_OFF) * KEY_T + (z + KEY_OFF);
     let i = keys.get(key);
     if (i === undefined) {
       i = pos.length / 3; keys.set(key, i);
-      const zm = z / HU;
-      pos.push((Hc - zm) * qs[j], t / HU, zm - zBot / HU);
+      const tm = t / HU, zm = z === zBot ? W.table(tm) : z / HU; // bottom vertices sit on the table, in their slice plane
+      pos.push((Hc - zm) * qs[j], ...W.yz(tm, zm));
     }
     return i;
   };
@@ -412,12 +413,17 @@ function options(o) {
     plate: num(o.plate, d.plate, 0.6, 10), minWall: num(o.minWall, d.minWall, 0.4, 10), margin: num(o.margin, d.margin, 0.5, 20),
     gap: num(o.gap, d.gap, 2, 200), columns: Math.round(num(o.columns, d.columns, 24, 600)),
     maxAspect: num(o.maxAspect, d.maxAspect, 1, 4), minAspect: num(o.minAspect, d.minAspect, 0.05, 1),
+    lean: num(o.lean, d.lean, 0, 10),
   };
 }
 
+// A mirror leaning back by lean degrees: in a frame turned by lean about x (its y axis along the mirror's normal) the
+// mirror is upright again and the eye looks down (elevation - lean), so the construction below is unchanged. Only the
+// bottom differs: the table is tilted in that frame, so the bottom vertices are moved down onto it (the plate becomes
+// a wedge, up to depth * tan(lean) thicker at the front). W turns frame points to the world (table at z = 0).
 function buildInner(maskA, maskB, opts) {
   const o = options(opts);
-  const el = o.elevation * Math.PI / 180, c = Math.cos(el), s = Math.sin(el);
+  const el = Math.max(15, o.elevation - o.lean) * Math.PI / 180, c = Math.cos(el), s = Math.sin(el);
   const E = { c, s, D: o.distance, Hc: o.distance * s, yA: -o.distance * c };
   const iA = maskInfo(maskA), iB = maskInfo(maskB), hints = [];
   if (!iA && !iB) return fallback(o, null, ['Draw a shape in both pads (or pick a preset) to make your object.']);
@@ -458,7 +464,12 @@ function buildInner(maskA, maskB, opts) {
     prevKs = ks;
     col.prof = profileFromKnots(ks);
   }
-  const mesh = makeMesh(r.cols, qs, T0, T1, zP, zBot, Hc);
+  // frame -> world: turn by lean about x, then lift so the table (the frame line through the back bottom edge, sloping
+  // up toward the mirror by lean) is z = 0
+  const th = o.lean * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th), tb = T1 / HU, zb = zBot / HU;
+  const lift = -tb * st + zb * ct;
+  const W = { table: t => zb - (tb - t) * st / ct, yz: (t, z) => [t * ct + z * st, -t * st + z * ct - lift] };
+  const mesh = makeMesh(r.cols, qs, T0, T1, zP, zBot, Hc, W);
   // readability per view: fins (teeth that serve only the other view) show as stray walls
   let areaA = 0, areaB = 0, clutA = 0, clutB = 0;
   for (const col of r.cols) {
@@ -484,22 +495,25 @@ function buildInner(maskA, maskB, opts) {
   if (r.simplified) hints.push('Very fine detail (many thin stripes stacked up) was simplified so the object stays printable.');
   if (thin < 0.8) hints.push(`Some walls are only ${thin.toFixed(2)} mm thick and may not print. Try a bigger size or bolder strokes.`);
   // scene, in table coordinates (table at z = 0)
-  const zb = zBot / HU, eye = [0, yA, Hc - zb], aim = [0, 0, -zb];
+  const P = (x, t, z) => [x, ...W.yz(t, z)];
+  const eye = P(0, yA, Hc), aim = P(0, 0, 0);
+  const footY = (Ym2 + st * lift) / ct;
   let mirTop = 0, mirX = 0;
   for (const col of r.cols) for (const t of col.teeth) if (t.kind !== 1) { // where the eye's ray to each reflected top meets the mirror
-    const sp = (Ym2 - yA) / t.bH, z = Hc - sp * Math.cos(col.phi) - zb;
-    mirTop = Math.max(mirTop, z); mirX = Math.max(mirX, Math.abs(sp * Math.sin(col.phi)));
+    const sp = (Ym2 - yA) / t.bH, z = P(0, Ym2, Hc - sp * Math.cos(col.phi))[2];
+    mirTop = Math.max(mirTop, z / ct); mirX = Math.max(mirX, Math.abs(sp * Math.sin(col.phi)));
   }
   const xs = mesh.positions;
-  let x0 = Infinity, x1 = -Infinity;
-  for (let i = 0; i < xs.length; i += 3) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); }
-  const height = (r.zMax * k - zBot / HU);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, height = 0;
+  for (let i = 0; i < xs.length; i += 3) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); y0 = Math.min(y0, xs[i + 1]); y1 = Math.max(y1, xs[i + 1]); height = Math.max(height, xs[i + 2]); }
   return {
     ok: true, hints, views, mesh,
     scene: {
-      eye, aim, distance: Math.hypot(eye[1] - aim[1], eye[2] - aim[2]), elevation: o.elevation, mirrorY: Ym2,
-      front: T0 / HU, back: T1 / HU, gap: Ym2 - T1 / HU, mirrorHeight: mirTop + 5, mirrorWidth: Math.max(2 * mirX, x1 - x0) + 20,
-      size: [x1 - x0, (T1 - T0) / HU, height], center: [(x0 + x1) / 2, (T0 + T1) / 2 / HU, 0],
+      eye, aim, distance: Math.hypot(eye[1] - aim[1], eye[2] - aim[2]), elevation: o.elevation, lean: o.lean,
+      // the mirror: its foot line on the table is y = mirrorY; normal toward the object (leaning back: tipped up)
+      mirrorY: footY, mirrorNormal: [0, -ct, st],
+      gap: (Ym2 - tb) / ct, mirrorHeight: mirTop + 5, mirrorWidth: Math.max(2 * mirX, x1 - x0) + 20,
+      size: [x1 - x0, y1 - y0, height], center: [(x0 + x1) / 2, (y0 + y1) / 2, 0],
     },
     placement: { a: r.pA, b: r.pB },  // where each shape sits in the photo (tangent-plane u, v); see maskToPhoto
     stats: { columns: r.N, teeth: r.cols.reduce((n, c) => n + c.teeth.length, 0), triangles: mesh.labels.length, vertices: mesh.positions.length / 3, thinnest: Number.isFinite(thin) ? thin : null, scale: k },

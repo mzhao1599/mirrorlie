@@ -41,7 +41,7 @@ function measure(a, b) {
   const tA = target(mA, pA, win), tB = target(mB, pB, win);
   const at = dist => {
     const k = dist / s.distance, eye = s.eye.map((e, i) => s.aim[i] + (e - s.aim[i]) * k);
-    const cls = render(tris, kind, s.mirrorY, camera(eye, s.aim), win);
+    const cls = render(tris, kind, s, camera(eye, s.aim), win);
     const sel = c => cls.map(x => (x === c ? 1 : 0));
     const A = sel(2), B = sel(5);
     if (dist === s.distance) return { a: iou(A, tA), b: iou(B, tB), A, B, cls };

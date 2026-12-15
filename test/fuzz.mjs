@@ -1,6 +1,6 @@
 // Fuzz: 300 drawn pairs (random polygons, scribbles, letters A-Z x A-Z sampled, digits, holes, extreme sizes and
-// broken input). Every pair is built, written as STL to disk, read back and checked edge by edge (test/meshcheck.mjs):
-// watertight, one shell. Reports build times after a warm-up (budget: worst < 300 ms).
+// broken input), 3 in 5 for a leaning mirror (2, 5 or 10 degrees). Every pair is built, written as STL to disk, read
+// back and checked edge by edge (test/meshcheck.mjs): watertight, one shell. Reports build times after a warm-up (budget: worst < 300 ms).
 // usage: node test/fuzz.mjs [out.json] [scratch dir]   (exit 1 on any failure)
 import { writeFileSync, readFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
@@ -66,13 +66,13 @@ const file = join(DIR, 'fuzz.stl');
 for (let i = 0; i < 3; i++) build(glyphMask('A'), glyphMask('B')); // warm-up (JIT)
 const rows = [];
 let fails = 0;
-for (const [ka, kb] of plan) {
-  const mA = gen[ka](), mB = gen[kb]();
-  const t = performance.now(), r = build(mA, mB, { size: pick([30, 50, 80, 80, 120, 200]) }), ms = performance.now() - t;
+for (const [i, [ka, kb]] of plan.entries()) {
+  const mA = gen[ka](), mB = gen[kb](), lean = [0, 0, 2, 5, 10][i % 5]; // a leaning mirror for 3 pairs in 5 (no extra rnd())
+  const t = performance.now(), r = build(mA, mB, { size: pick([30, 50, 80, 80, 120, 200]), lean }), ms = performance.now() - t;
   writeFileSync(file, stl(r.mesh));
   const c = checkTris(readSTL(new Uint8Array(readFileSync(file))));
   const { ok: watertight, ...check } = c;
-  const row = { kinds: `${ka}/${kb}`, built: r.ok, watertight, error: r.error || null, ms: +ms.toFixed(1), ...check, score: [r.views.a.score, r.views.b.score].map(v => +v.toFixed(2)) };
+  const row = { kinds: `${ka}/${kb}`, lean, built: r.ok, watertight, error: r.error || null, ms: +ms.toFixed(1), ...check, score: [r.views.a.score, r.views.b.score].map(v => +v.toFixed(2)) };
   rows.push(row);
   // a pass: watertight single shell from disk; a plain plate (ok: false) is only allowed when a pad is truly empty
   const emptyIn = !r.ok && !r.error;

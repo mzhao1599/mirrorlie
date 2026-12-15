@@ -1,12 +1,13 @@
 // Share clip: a 6 s vertical video of the orbit that reveals the mirror (side view -> the phone's spot -> tilt up to
-// the reflection -> both), with the site address burned in. Same approach as Blockshot's share.js: MP4 (H.264) via
+// the reflection -> both), with the site address burned in, in the 3D view's look (as printed, or the marker look,
+// labelled). Same approach as Blockshot's share.js: MP4 (H.264) via
 // WebCodecs + mp4-muxer (MIT, pinned) where the browser has it, else MediaRecorder (WebM or MP4) in real time, else a
 // zip of PNG frames. Returns a File.
 import { SITE_URL } from './config.js';
 import { zip } from './zip.js';
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs';
-const FPS = 30, SECONDS = 6, W = 720, H = 1280;
+const FPS = 30, SECONDS = 6, W = 720, H = 1280, MARKER = 'Marker on the top edge';
 const yieldTask = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 
 // camera path and captions over k in [0, 1]
@@ -34,6 +35,11 @@ function painter(view) {
       const uw = g.measureText(SITE_URL).width + 60;
       g.fillStyle = '#17212bd0'; g.beginPath(); g.roundRect((W - uw) / 2, H - 150, uw, 78, 39); g.fill();
       g.fillStyle = '#fff'; g.fillText(SITE_URL, W / 2, H - 111);
+      if (view.look === 'marker') { // the coloured tops are the card's marker step, not how a print comes out
+        g.font = '600 30px system-ui, -apple-system, "Segoe UI", sans-serif'; const lw = g.measureText(MARKER).width + 36;
+        g.fillStyle = '#ffffffd0'; g.beginPath(); g.roundRect((W - lw) / 2, 176, lw, 52, 26); g.fill();
+        g.fillStyle = '#17212b'; g.fillText(MARKER, W / 2, 203);
+      }
     } };
 }
 

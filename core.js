@@ -30,6 +30,9 @@ export const DEFAULTS = {
   minAspect: 0.2,
 };
 
+const ARROW_LIP = 1;                                 // mm of plate behind the arrow recess
+const arrowLen = o => clamp(o.size * 0.08, 3, 8);     // mm, the arrow's length (pointing at the mirror)
+const qs0 = (r, j) => Math.tan(r.f0 + j * r.d);
 const HU = 4096;                                     // mesh grid unit: 1/4096 mm
 const even = mm => 2 * Math.round(mm * HU / 2);      // profile knots: even units (1/2048 mm)
 const KEY_OFF = 2 ** 20, KEY_T = 2 ** 21, KEY_J = 2 ** 42;
@@ -219,7 +222,7 @@ function solve(ctx, WI, Ym) {
     col.teeth.reverse(); // front (small t) first
   }
   if (!n) { tMin = -o.size / 4; tMax = o.size / 4; zMin = zMax = 0; }
-  const T0 = tMin - o.margin, T1 = tMax + o.margin, zP = zMin - o.minWall, zBot = zP - o.plate;
+  const T0 = tMin - o.margin, T1 = tMax + o.margin + arrowLen(o) + ARROW_LIP, zP = zMin - o.minWall, zBot = zP - o.plate;
   // the real object must not hide the reflected tops: in each slice the object's highest point in the photo stays
   // below the lowest reflected top
   let sepOK = true;
@@ -237,15 +240,16 @@ function solve(ctx, WI, Ym) {
 // ---------------------------------------------------------------- profiles
 // A profile is one slice's top boundary from (T0, zP) to (T1, zP): plate segments, walls, tooth tops.
 // knots: distinct t with left/right limits zl, zr (a wall where they differ).
+// A tooth of kind 3 is the arrow recess in the plate (its floor and walls are BASE).
 function profileKnots(teeth, T0, T1, zP) {
   const ks = [{ t: T0, zl: zP, zr: zP, wl: BASE, top: false }];
-  const finLab = k => (k === 1 ? FIN_A : k === 2 ? FIN_B : WALL);
+  const finLab = k => (k === 1 ? FIN_A : k === 2 ? FIN_B : k === 3 ? BASE : WALL);
   let prev = null;
   for (const th of teeth) {
     const last = ks[ks.length - 1];
     if (th.tF === last.t) { last.zr = th.zF; last.wl = finLab(last.zl > last.zr ? prev.kind : th.kind); }
     else ks.push({ t: th.tF, zl: zP, zr: th.zF, wl: finLab(th.kind), top: false });
-    ks[ks.length - 1].top = true; // the segment after this knot is a tooth top
+    ks[ks.length - 1].top = th.kind !== 3; // the segment after this knot is a tooth top
     ks.push({ t: th.tU, zl: th.zU, zr: zP, wl: finLab(th.kind), top: false });
     prev = th;
   }
@@ -445,7 +449,11 @@ function buildInner(maskA, maskB, opts) {
   const k = o.size / r.L;
   const Hc = E.Hc * k, yA = E.yA * k, yB = r.yB * k, Ym2 = r.Ym * k;
   const zP = even((r.zP + o.minWall) * k - o.minWall), zBot = zP - even(o.plate);
-  const T0 = even((r.T0 + o.margin) * k - o.margin), T1 = even((r.T1 - o.margin) * k + o.margin);
+  const back = o.margin + arrowLen(o) + ARROW_LIP, T0 = even((r.T0 + o.margin) * k - o.margin), T1 = even((r.T1 - back) * k + back);
+  // the arrow (breakit R9): a 1 mm deep triangular recess in the plate's back margin, pointing at the mirror, so the
+  // object can't be set down turned around. Per column: from aT0 back to aT0 + length * (1 - |x - centre| / half width).
+  const R = Hc - zP / HU, xMid = R * (qs0(r, 0) + qs0(r, r.N)) / 2, aLen = arrowLen(o), aT0 = T1 - even(ARROW_LIP + aLen);
+  const aDeep = zP - even(Math.min(1, o.plate / 2));
   let thin = Infinity, prevKs = null;
   const qs = [], rects = [];
   for (let j = 0; j <= r.N; j++) qs.push(Math.tan(r.f0 + j * r.d));
@@ -460,6 +468,8 @@ function buildInner(maskA, maskB, opts) {
       rects.push(j, tF / HU, tU / HU);
       teeth.push({ tF, zF: Math.max(zP + 2, even(th.zF * k)), tU, zU: Math.max(zP + 2, even(th.zU * k)), kind: th.kind });
     }
+    const rel = Math.abs(R * (qs[j] + qs[j + 1]) / 2 - xMid) / (0.8 * aLen), aT1 = aT0 + even(aLen * (1 - rel));
+    if (rel < 1 && aT1 - aT0 >= HU / 2 && (!teeth.length || teeth[teeth.length - 1].tU < aT0 - HU)) teeth.push({ tF: aT0, zF: aDeep, tU: aT1, zU: aDeep, kind: 3 });
     const ks = profileKnots(teeth, T0, T1, zP);
     if (prevKs) separateWalls(prevKs, ks);
     prevKs = ks;

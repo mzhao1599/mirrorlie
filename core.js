@@ -447,9 +447,9 @@ function buildInner(maskA, maskB, opts) {
   const zP = even((r.zP + o.minWall) * k - o.minWall), zBot = zP - even(o.plate);
   const T0 = even((r.T0 + o.margin) * k - o.margin), T1 = even((r.T1 - o.margin) * k + o.margin);
   let thin = Infinity, prevKs = null;
-  const qs = [];
+  const qs = [], rects = [];
   for (let j = 0; j <= r.N; j++) qs.push(Math.tan(r.f0 + j * r.d));
-  for (const col of r.cols) {
+  for (const [j, col] of r.cols.entries()) {
     const teeth = [];
     for (const th of col.teeth) {
       let tF = even(th.tF * k), tU = even(th.tU * k);
@@ -457,6 +457,7 @@ function buildInner(maskA, maskB, opts) {
       if (last && tF < last.tU) tF = last.tU;
       if (tU < tF + 2) continue;
       thin = Math.min(thin, (tU - tF) / HU);
+      rects.push(j, tF / HU, tU / HU);
       teeth.push({ tF, zF: Math.max(zP + 2, even(th.zF * k)), tU, zU: Math.max(zP + 2, even(th.zU * k)), kind: th.kind });
     }
     const ks = profileKnots(teeth, T0, T1, zP);
@@ -493,7 +494,8 @@ function buildInner(maskA, maskB, opts) {
   if (iA && r.pA.stretch > 1.05) hints.push(`The first shape is very ${iA.bh > iA.bw ? 'tall and thin' : 'wide and flat'}, so it was stretched ${r.pA.stretch.toFixed(1)}x to fit.`);
   if (iB && r.pB.stretch > 1.05) hints.push(`The mirror shape is very ${iB.bh > iB.bw ? 'tall and thin' : 'wide and flat'}, so it was stretched ${r.pB.stretch.toFixed(1)}x to fit.`);
   if (r.simplified) hints.push('Very fine detail (many thin stripes stacked up) was simplified so the object stays printable.');
-  if (thin < 0.8) hints.push(`Some walls are only ${thin.toFixed(2)} mm thick and may not print. Try a bigger size or bolder strokes.`);
+  const thinShare = thinArea(rects, qs, Hc - zP / HU, 0.8);
+  if (thinShare > 0.05) hints.push(`About ${Math.round(thinShare * 100)}% of the raised tops are thinner than 0.8 mm and may not print cleanly. Draw with bolder strokes.`);
   // scene, in table coordinates (table at z = 0)
   const P = (x, t, z) => [x, ...W.yz(t, z)];
   const eye = P(0, yA, Hc), aim = P(0, 0, 0);
@@ -516,8 +518,47 @@ function buildInner(maskA, maskB, opts) {
       size: [x1 - x0, y1 - y0, height], center: [(x0 + x1) / 2, (y0 + y1) / 2, 0],
     },
     placement: { a: r.pA, b: r.pB },  // where each shape sits in the photo (tangent-plane u, v); see maskToPhoto
-    stats: { columns: r.N, teeth: r.cols.reduce((n, c) => n + c.teeth.length, 0), triangles: mesh.labels.length, vertices: mesh.positions.length / 3, thinnest: Number.isFinite(thin) ? thin : null, scale: k },
+    stats: { columns: r.N, teeth: r.cols.reduce((n, c) => n + c.teeth.length, 0), triangles: mesh.labels.length, vertices: mesh.positions.length / 3, thinnest: Number.isFinite(thin) ? thin : null, thinShare, scale: k },
   };
+}
+
+// Share of the raised footprint (plan view) narrower than `min` mm in any direction: the tops are rasterised (cells of
+// min / 5, coarser only past 400k cells) and opened with a square of side min; what the opening removes is too thin to print well.
+// rects: per tooth (column j, front t, back t) in mm; column j spans x = R * qs[j] .. R * qs[j + 1].
+function thinArea(rects, qs, R, min) {
+  if (!rects.length) return 0;
+  let x0 = Infinity, x1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+  for (let i = 0; i < rects.length; i += 3) {
+    const a = R * qs[rects[i]], b = R * qs[rects[i] + 1];
+    x0 = Math.min(x0, a, b); x1 = Math.max(x1, a, b); t0 = Math.min(t0, rects[i + 1]); t1 = Math.max(t1, rects[i + 2]);
+  }
+  const c = Math.max(min / 5, Math.sqrt((x1 - x0) * (t1 - t0) / 4e5)), r = Math.max(1, Math.round((min / c - 1) / 2));
+  const W = Math.ceil((x1 - x0) / c) + 2 * r + 2, H = Math.ceil((t1 - t0) / c) + 2 * r + 2, on = new Uint8Array(W * H);
+  for (let i = 0; i < rects.length; i += 3) {
+    const a = R * qs[rects[i]], b = R * qs[rects[i] + 1];
+    const xa = Math.round((Math.min(a, b) - x0) / c) + r + 1, xb = Math.round((Math.max(a, b) - x0) / c) + r + 1;
+    const ya = Math.round((rects[i + 1] - t0) / c) + r + 1, yb = Math.round((rects[i + 2] - t0) / c) + r + 1;
+    for (let y = ya; y < yb; y++) on.fill(1, y * W + xa, y * W + xb);
+  }
+  // square erosion then dilation, each as two 1D sliding-window passes (all / any within r cells)
+  const pass = (src, all, horiz, r) => {
+    const out = new Uint8Array(W * H), n = horiz ? W : H, m = horiz ? H : W, at = (u, v) => (horiz ? v * W + u : u * W + v);
+    for (let v = 0; v < m; v++) {
+      let cnt = 0;
+      for (let u = 0; u < Math.min(n, r); u++) cnt += src[at(u, v)];
+      for (let u = 0; u < n; u++) {
+        if (u + r < n) cnt += src[at(u + r, v)];
+        if (u - r - 1 >= 0) cnt -= src[at(u - r - 1, v)];
+        const span = Math.min(n - 1, u + r) - Math.max(0, u - r) + 1;
+        out[at(u, v)] = all ? (cnt === span ? 1 : 0) : (cnt > 0 ? 1 : 0);
+      }
+    }
+    return out;
+  };
+  const opened = pass(pass(pass(pass(on, true, true, r), true, false, r), false, true, r + 1), false, false, r + 1); // + 1: stair steps between slices are not thin
+  let raised = 0, thin = 0;
+  for (let i = 0; i < on.length; i++) if (on[i]) { raised++; if (!opened[i]) thin++; }
+  return raised ? thin / raised : 0;
 }
 
 // A plain plate: the safe answer for empty input or an internal error. Still a closed solid.

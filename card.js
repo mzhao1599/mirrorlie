@@ -1,10 +1,9 @@
 // The printable "how to view" card (PNG, 1200 x 1900, about 4 x 6.3 in at 300 dpi) and the 1200 x 630 social card, both
 // with a real render from the 3D view.
-import { SITE_URL } from './config.js';
+import { SITE_URL, MARKER } from './config.js';
 
 const INK = '#17212b', SOFT = '#5a6773', ACC = '#c2410c', LINE = '#d5dde4';
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-const MARKER = 'Marker on the top edge';
 
 function text(g, s, x, y, size, color = INK, weight = 400, align = 'left') {
   g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(s, x, y);
@@ -18,6 +17,12 @@ function wrap(g, s, x, y, maxW, size, lh, color = INK, weight = 400) {
   }
   if (line) { text(g, line, x, y, size, color, weight); y += lh; }
   return y;
+}
+// a label on a white pill, its left edge at x, its box from y to y + 1.7 size
+export function pill(g, s, x, y, size) {
+  g.font = `600 ${size}px ${FONT}`; const w = g.measureText(s).width + size * 1.2;
+  g.fillStyle = '#ffffffe0'; g.beginPath(); g.roundRect(x, y, w, size * 1.7, size * 0.6); g.fill();
+  text(g, s, x + size * 0.6, y + size * 1.17, size, INK, 600);
 }
 // a mask as a small picture, shape in `color`
 export function maskPicture(mask, color, size) {
@@ -47,8 +52,7 @@ export async function viewCard(view, result, maskA, maskB) {
   g.save(); g.beginPath(); g.roundRect(60, 175, 1080, 500, 18); g.clip(); g.drawImage(r, 60, 175); g.restore();
   g.strokeStyle = LINE; g.lineWidth = 2; g.beginPath(); g.roundRect(60, 175, 1080, 500, 18); g.stroke();
   const tag = view.look === 'marker' ? `${MARKER} (step 2)` : 'As printed, one colour';
-  g.font = `600 24px ${FONT}`; const tw = g.measureText(tag).width + 28;
-  g.fillStyle = '#ffffffe0'; g.beginPath(); g.roundRect(76, 191, tw, 40, 8); g.fill(); text(g, tag, 90, 219, 24, INK, 600);
+  pill(g, tag, 76, 191, 24);
   // the two targets
   const pics = [[maskA, 'You see', 60], [maskB, 'The mirror shows', 620]];
   for (const [m, label, x] of pics) {
@@ -114,10 +118,7 @@ export async function socialCard(view) {
   g.fillStyle = '#f5f7f9'; g.fillRect(0, 0, W, H);
   const r = await still(view, 620, 630);
   g.drawImage(r, W - 620, 0);
-  if (view.look === 'marker') { // the coloured tops are the marker step, not how a print comes out
-    g.font = `600 22px ${FONT}`; const lw = g.measureText(MARKER).width + 26;
-    g.fillStyle = '#ffffffe0'; g.beginPath(); g.roundRect(W - 620 + 16, 16, lw, 38, 8); g.fill(); text(g, MARKER, W - 620 + 29, 42, 22, INK, 600);
-  }
+  if (view.look === 'marker') pill(g, MARKER, W - 604, 16, 22);
   text(g, 'Mirror', 64, 220, 96, INK, 800);
   g.font = `800 96px ${FONT}`; const mw = g.measureText('Mirror').width;
   text(g, 'lie', 64 + mw, 220, 96, ACC, 800);

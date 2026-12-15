@@ -32,7 +32,6 @@ export const DEFAULTS = {
 
 const ARROW_LIP = 1;                                 // mm of plate behind the arrow recess
 const arrowLen = o => clamp(o.size * 0.08, 3, 8);     // mm, the arrow's length (pointing at the mirror)
-const qs0 = (r, j) => Math.tan(r.f0 + j * r.d);
 const HU = 4096;                                     // mesh grid unit: 1/4096 mm
 const even = mm => 2 * Math.round(mm * HU / 2);      // profile knots: even units (1/2048 mm)
 const KEY_OFF = 2 ** 20, KEY_T = 2 ** 21, KEY_J = 2 ** 42;
@@ -296,7 +295,7 @@ function makeMesh(cols, qs, T0, T1, zP, zBot, Hc, W) {
     if (i === undefined) {
       i = pos.length / 3; keys.set(key, i);
       const tm = t / HU, zm = z === zBot ? W.table(tm) : z / HU; // bottom vertices sit on the table, in their slice plane
-      pos.push((Hc - zm) * qs[j], ...W.yz(tm, zm));
+      pos.push((Hc - zm) * qs[j], tm * W.ct + zm * W.st, zm * W.ct - tm * W.st - W.lift);
     }
     return i;
   };
@@ -449,14 +448,14 @@ function buildInner(maskA, maskB, opts) {
   const k = o.size / r.L;
   const Hc = E.Hc * k, yA = E.yA * k, yB = r.yB * k, Ym2 = r.Ym * k;
   const zP = even((r.zP + o.minWall) * k - o.minWall), zBot = zP - even(o.plate);
+  const qs = [], rects = [];
+  for (let j = 0; j <= r.N; j++) qs.push(Math.tan(r.f0 + j * r.d));
   const back = o.margin + arrowLen(o) + ARROW_LIP, T0 = even((r.T0 + o.margin) * k - o.margin), T1 = even((r.T1 - back) * k + back);
   // the arrow (breakit R9): a 1 mm deep triangular recess in the plate's back margin, pointing at the mirror, so the
   // object can't be set down turned around. Per column: from aT0 back to aT0 + length * (1 - |x - centre| / half width).
-  const R = Hc - zP / HU, xMid = R * (qs0(r, 0) + qs0(r, r.N)) / 2, aLen = arrowLen(o), aT0 = T1 - even(ARROW_LIP + aLen);
+  const R = Hc - zP / HU, xMid = R * (qs[0] + qs[r.N]) / 2, aLen = arrowLen(o), aT0 = T1 - even(ARROW_LIP + aLen);
   const aDeep = zP - even(Math.min(1, o.plate / 2));
   let thin = Infinity, prevKs = null;
-  const qs = [], rects = [];
-  for (let j = 0; j <= r.N; j++) qs.push(Math.tan(r.f0 + j * r.d));
   for (const [j, col] of r.cols.entries()) {
     const teeth = [];
     for (const th of col.teeth) {
@@ -479,7 +478,7 @@ function buildInner(maskA, maskB, opts) {
   // up toward the mirror by lean) is z = 0
   const th = o.lean * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th), tb = T1 / HU, zb = zBot / HU;
   const lift = -tb * st + zb * ct;
-  const W = { table: t => zb - (tb - t) * st / ct, yz: (t, z) => [t * ct + z * st, -t * st + z * ct - lift] };
+  const W = { ct, st, lift, table: t => zb - (tb - t) * st / ct, yz: (t, z) => [t * ct + z * st, -t * st + z * ct - lift] };
   const mesh = makeMesh(r.cols, qs, T0, T1, zP, zBot, Hc, W);
   // readability per view: fins (teeth that serve only the other view) show as stray walls
   let areaA = 0, areaB = 0, clutA = 0, clutB = 0;
@@ -512,7 +511,7 @@ function buildInner(maskA, maskB, opts) {
   const footY = (Ym2 + st * lift) / ct;
   let mirTop = 0, mirX = 0;
   for (const col of r.cols) for (const t of col.teeth) if (t.kind !== 1) { // where the eye's ray to each reflected top meets the mirror
-    const sp = (Ym2 - yA) / t.bH, z = P(0, Ym2, Hc - sp * Math.cos(col.phi))[2];
+    const sp = (Ym2 - yA) / t.bH, z = W.yz(Ym2, Hc - sp * Math.cos(col.phi))[1];
     mirTop = Math.max(mirTop, z / ct); mirX = Math.max(mirX, Math.abs(sp * Math.sin(col.phi)));
   }
   const xs = mesh.positions;

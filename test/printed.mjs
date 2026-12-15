@@ -12,13 +12,10 @@ import { build, LABELS } from '../core.js';
 import { shapeMask } from '../shapes.js';
 import { stl } from '../export.js';
 import { readSTL } from './meshcheck.mjs';
-import { camera, render, target, iou, bbox } from './render.mjs';
+import { camera, render, target, iou, bbox, sub, dot, cross, norm } from './render.mjs';
 
 export const SUN = { az: 0, el: 25, ambient: 0.35 }, MARKER_SUN = { az: 0, el: 60, ambient: 1, k: 0.2 }; // marker: soft room light // az 0: from the eye's side, 180: from behind the object (mirror side)
 const PAIRS = [['heart', 'star'], ['circle', 'square'], ['arrowL', 'arrowR'], ['A', 'B'], ['F', 'R'], ['M', 'Z'], ['moon', 'star'], ['smile', 'heart'], ['triangle', 'circle'], ['2', '5']];
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = a => { const l = Math.hypot(...a); return a.map(x => x / l); };
 const sunDir = ({ az, el }) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return [Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)]; }; // toward the sun
 
 function otsu(v) {
@@ -57,7 +54,7 @@ export function printedIoU(a, b, sun = SUN, marker = false) {
   };
   const { a: pA, b: pB } = r.placement, eye = camera(s.eye, s.aim);
   const out = {};
-  for (const [key, m, p, mirrored] of [['a', mA, pA, false], ['b', mB, pB, true]]) {
+  for (const [key, m, p] of [['a', mA, pA], ['b', mB, pB]]) {
     const hw = p.sx * m.w / 2, hh = p.sy * m.h / 2, px = 2 * hw / 300;
     const win = { u0: p.uc - hw, v1: p.vc + hh, px, W: 300, H: Math.ceil(2 * hh / px) };
     const tg = target(m, p, win), bb = bbox(tg, win.W), gx = Math.round((bb.x1 - bb.x0) * 0.15), gy = Math.round((bb.y1 - bb.y0) * 0.15);
@@ -78,8 +75,7 @@ export function printedIoU(a, b, sun = SUN, marker = false) {
     for (let y = Math.max(0, bb.y0 - gy); y < Math.min(win.H, bb.y1 + gy); y++) for (let x = Math.max(0, bb.x0 - gx); x < Math.min(win.W, bb.x1 + gx); x++) ix.push(y * win.W + x);
     const th = otsu(ix.map(i => lum[i])), seg = new Uint8Array(win.W * win.H), inv = new Uint8Array(win.W * win.H), tw = new Uint8Array(win.W * win.H);
     for (const i of ix) { seg[i] = lum[i] > th ? 1 : 0; inv[i] = 1 - seg[i]; tw[i] = tg[i]; }
-    out[key] = Math.max(iou(seg, tw), iou(inv, tw)); out[key + 'Dark'] = iou(inv, tw) > iou(seg, tw);
-    out[key + 'Img'] = { W: win.W, H: win.H, lum, tg };
+    out[key] = Math.max(iou(seg, tw), iou(inv, tw));
   }
   return out;
 }

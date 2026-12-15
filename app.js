@@ -104,7 +104,7 @@ function tidy(st) {
 }
 function packStrokes(strokes) {
   const out = [];
-  for (const st of strokes) { const pts = tidy(st); out.push(pts.length >> 8, pts.length & 255, ...pts.flat()); }
+  for (const pts of strokes) out.push(pts.length >> 8, pts.length & 255, ...pts.flat()); // strokes are tidy (end())
   return out.length ? b64(out) : '';
 }
 function unpackStrokes(s) {
@@ -130,8 +130,10 @@ function loadHash() {
   if (h.has('f')) $('fill').checked = h.get('f') !== '0';
   for (const k of ['a', 'b']) {
     const n = h.get(k), s = h.get('s' + k);
-    setBase(k, okName(n) ? n : null);
-    if (s) try { pads[k].strokes = unpackStrokes(s); refresh(pads[k]); } catch {}
+    const p = pads[k];
+    p.baseName = okName(n) ? n : ''; p.base = p.baseName ? shape(p.baseName) : null;
+    try { p.strokes = s ? unpackStrokes(s) : []; } catch { p.strokes = []; }
+    refresh(p);
     if (pads[k].baseName || pads[k].strokes.length) any = true;
   }
   const n = +h.get('s');

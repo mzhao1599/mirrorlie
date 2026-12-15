@@ -7,10 +7,10 @@ export function camera(eye, aim) {
   const f = norm(sub(aim, eye)), r = norm(cross(f, [0, 0, 1])), up = cross(r, f);
   return { eye, f, r, up };
 }
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = a => { const l = Math.hypot(...a); return a.map(x => x / l); };
+export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const norm = a => { const l = Math.hypot(...a); return a.map(x => x / l); };
 
 // tris: Float32Array of 9 floats per triangle; kind[0] / kind[1]: per triangle 0 other, 1 top, 2 fin, for the real
 // object and for its reflection. mirror: the plane y = mirror (a number), or a scene ({ mirrorY, mirrorNormal }: the

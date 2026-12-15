@@ -13,7 +13,7 @@ import { LABELS } from './core.js';
 const W3 = (p, k = 1) => new THREE.Vector3(p[0] * k, p[2] * k, -p[1] * k);
 const COLORS = { [LABELS.TOP]: 0xff6a3d, [LABELS.BASE]: 0xd9d0c3, default: 0xf1ece4 };
 const LINEAR = Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, new THREE.Color().setHex(v).convertSRGBToLinear()]));
-const PRINTED = new THREE.Color().setHex(COLORS.default).convertSRGBToLinear();
+const PRINTED = new THREE.Color().setHex(COLORS.default).convertSRGBToLinear(), WHITE = new THREE.Color(1, 1, 1);
 // the sun per look, as (azimuth from the phone's side, elevation) in degrees; printed matches test/printed.mjs SUN
 const LOOKS = { printed: { sun: [0, 25], sunI: 2.4, hemiI: 0.9 }, marker: { sun: [-25, 57], sunI: 1.6, hemiI: 1.7 } };
 const ease = x => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
@@ -22,6 +22,7 @@ export function createViewer(host) {
   const makeRenderer = (preserveDrawingBuffer = false) => {
     const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer });
     r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.autoUpdate = false; // the scene is still between light() calls: one shadow pass per change, not per frame
     return r;
   };
   const renderer = makeRenderer();
@@ -30,8 +31,7 @@ export function createViewer(host) {
   let capturer = null; // a second renderer for clips and cards, so the page's canvas never changes size
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xe9eef2);
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x9a8f80, 1.7);
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x9a8f80), sun = new THREE.DirectionalLight(0xffffff); // intensities: LOOKS
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.2;
   scene.add(hemi, sun, sun.target);
   const table = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: 0xcaa883, roughness: 0.9 }));
@@ -49,13 +49,10 @@ export function createViewer(host) {
     sun.position.copy(c).addScaledVector(dir, 4 * r); sun.target.position.copy(c); sun.intensity = L.sunI; hemi.intensity = L.hemiI;
     Object.assign(sun.shadow.camera, { left: -1.5 * r, right: 1.5 * r, top: 1.5 * r, bottom: -1.5 * r, near: r, far: 8 * r });
     sun.shadow.camera.updateProjectionMatrix();
-    if (body) paintBody();
+    // printed: one colour; marker: the per-face colours
+    mat.vertexColors = look === 'marker'; mat.color.copy(look === 'marker' ? WHITE : PRINTED); mat.needsUpdate = true;
+    renderer.shadowMap.needsUpdate = true; if (capturer) capturer.shadowMap.needsUpdate = true;
     want();
-  }
-  function paintBody() {
-    const col = body.geometry.getAttribute('color'), L = info.mesh.labels;
-    for (let i = 0; i < col.count; i++) { const c = look === 'marker' ? LINEAR[L[(i / 3) | 0]] ?? LINEAR.default : PRINTED; col.setXYZ(i, c.r, c.g, c.b); }
-    col.needsUpdate = true;
   }
 
   const draw = () => {
@@ -99,11 +96,14 @@ export function createViewer(host) {
   function show(result) {
     info = result;
     if (body) { scene.remove(body); body.geometry.dispose(); }
-    const { positions: P, indices: I } = result.mesh, n = I.length;
-    const pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { const v = I[i] * 3; pos[3 * i] = P[v]; pos[3 * i + 1] = P[v + 2]; pos[3 * i + 2] = -P[v + 1]; }
+    const { positions: P, indices: I, labels: L } = result.mesh, n = I.length;
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const v = I[i] * 3; pos[3 * i] = P[v]; pos[3 * i + 1] = P[v + 2]; pos[3 * i + 2] = -P[v + 1];
+      const c = LINEAR[L[(i / 3) | 0]] ?? LINEAR.default; col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b;
+    }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
     body = new THREE.Mesh(g, mat); body.castShadow = body.receiveShadow = true; scene.add(body);
     const s = result.scene;
@@ -137,7 +137,7 @@ export function createViewer(host) {
   async function capture({ width, height, frames, path, onFrame }) {
     busy = true; anim = null;
     const keep = current(), aspect = camera.aspect;
-    capturer ||= makeRenderer(true);
+    if (!capturer) { capturer = makeRenderer(true); capturer.shadowMap.needsUpdate = true; }
     try {
       capturer.setSize(width, height, false);
       camera.aspect = width / height;

@@ -1,6 +1,6 @@
 // Accuracy at the true finite eye. For 10 pairs: build, write the STL, read it back from disk, render it and its
-// mirror image with test/render.mjs from the design eye (~35 cm, 45 degrees down) and compare with each target at its
-// designed place in the photo (no fitting: a mirror flip, a squash or a shift all lose IoU). Also from 30 cm and
+// mirror image with test/render.mjs from the design eye (~33 cm, 45 degrees down) and compare with each target at its
+// designed place in the photo (no fitting: a mirror flip, a squash or a shift all lose IoU). Also from 30, 35 and
 // 45 cm along the same line of sight, where the picture scales, so there the target gets one uniform scale + shift.
 // Also checks the core's readability score against the rendered stray-wall area on two weak pairs.
 // usage: node test/accuracy.mjs [out.json] [scratch dir]   (exit 1 if any design-eye IoU < 0.95)
@@ -53,20 +53,20 @@ function measure(a, b) {
     };
     return { a: fitted(A, tA, pA, mA), b: fitted(B, tB, pB, mB) };
   };
-  const d = at(s.distance), near = at(300), far = at(450);
-  return { r, check, d, near, far, win, tA, tB };
+  const d = at(s.distance), near = at(300), mid = at(350), far = at(450);
+  return { r, check, d, near, mid, far, win, tA, tB };
 }
 
 for (const [a, b] of PAIRS) {
-  const { r, check, d, near, far } = measure(a, b);
+  const { r, check, d, near, mid, far } = measure(a, b);
   const row = { pair: `${a}/${b}`, designDistanceMM: +r.scene.distance.toFixed(1), iouA: +d.a.toFixed(4), iouB: +d.b.toFixed(4),
-    at300: { a: +near.a.toFixed(3), b: +near.b.toFixed(3) }, at450: { a: +far.a.toFixed(3), b: +far.b.toFixed(3) },
+    at300: { a: +near.a.toFixed(3), b: +near.b.toFixed(3) }, at350: { a: +mid.a.toFixed(3), b: +mid.b.toFixed(3) }, at450: { a: +far.a.toFixed(3), b: +far.b.toFixed(3) },
     score: { a: +r.views.a.score.toFixed(3), b: +r.views.b.score.toFixed(3) }, watertight: check.ok, shells: check.shells,
     sizeMM: r.scene.size.map(v => +v.toFixed(1)), mirrorGapMM: +r.scene.gap.toFixed(1), buildMs: r.stats.ms };
   rows.push(row);
   const pass = d.a >= 0.95 && d.b >= 0.95 && check.ok;
   if (!pass) fails++;
-  console.log(`${pass ? 'ok  ' : 'FAIL'} ${row.pair.padEnd(16)} eye ${row.designDistanceMM} mm  IoU A ${row.iouA} B ${row.iouB} | 30cm ${row.at300.a}/${row.at300.b} | 45cm ${row.at450.a}/${row.at450.b} | score ${row.score.a}/${row.score.b}`);
+  console.log(`${pass ? 'ok  ' : 'FAIL'} ${row.pair.padEnd(16)} eye ${row.designDistanceMM} mm  IoU A ${row.iouA} B ${row.iouB} | 30cm ${row.at300.a}/${row.at300.b} | 35cm ${row.at350.a}/${row.at350.b} | 45cm ${row.at450.a}/${row.at450.b} | score ${row.score.a}/${row.score.b}`);
 }
 // the readability score against the render: 1 - score estimates the fin wall area a view shows, per target area
 const weak = [];
@@ -79,7 +79,8 @@ for (const [a, b] of WEAK) {
   console.log(`weak ${row.pair.padEnd(15)} score ${row.score.a}/${row.score.b}  estimated fin share ${row.estimatedFinShare.a}/${row.estimatedFinShare.b}  rendered fin share ${row.renderedFinShare.a}/${row.renderedFinShare.b}  IoU ${row.iou.a}/${row.iou.b}`);
 }
 const min = k => Math.min(...rows.map(r => r[k]));
-const summary = { pairs: rows.length, minIoU_A: min('iouA'), minIoU_B: min('iouB'), fails };
+const worst = k => Math.min(...rows.map(r => Math.min(r[k].a, r[k].b)));
+const summary = { pairs: rows.length, minIoU_A: min('iouA'), minIoU_B: min('iouB'), worstAt300: worst('at300'), worstAt350: worst('at350'), worstAt450: worst('at450'), fails };
 console.log(JSON.stringify(summary));
 if (OUT) writeFileSync(OUT, JSON.stringify({ summary, rows, weak }, null, 1));
 process.exit(fails ? 1 : 0);

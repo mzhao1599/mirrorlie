@@ -1,0 +1,94 @@
+// "As printed" readability (lead L2): the print is one colour, so the shapes must read from light and shadow alone.
+// For 10 pairs: a one-colour render at the design eye (real object + reflection + table, each lit by one sun with a
+// shadow map, plus ambient light), then a label-free segmentation fixed in advance: within each shape's window (its
+// target box grown 15% on every side), pixels brighter than the window's Otsu threshold are "the shape". IoU against
+// the target, per view. The sun is the 3D view's as-printed sun (SUN below, the same numbers as viewer.js).
+// usage: node test/printed.mjs [out.json] [--sweep]   (--sweep: also try other suns and print the best; not graded)
+import { writeFileSync } from 'fs';
+import { build } from '../core.js';
+import { shapeMask } from '../shapes.js';
+import { stl } from '../export.js';
+import { readSTL } from './meshcheck.mjs';
+import { camera, render, target, iou, bbox } from './render.mjs';
+
+export const SUN = { az: 180, el: 50, ambient: 0.35 }; // az 0: from the eye's side, 180: from behind the object (mirror side)
+const PAIRS = [['heart', 'star'], ['circle', 'square'], ['arrowL', 'arrowR'], ['A', 'B'], ['F', 'R'], ['M', 'Z'], ['moon', 'star'], ['smile', 'heart'], ['triangle', 'circle'], ['2', '5']];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => { const l = Math.hypot(...a); return a.map(x => x / l); };
+const sunDir = ({ az, el }) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return [Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)]; }; // toward the sun
+
+function otsu(v) {
+  const h = new Float64Array(256); let lo = Infinity, hi = -Infinity;
+  for (const x of v) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+  if (!(hi > lo)) return hi;
+  for (const x of v) h[Math.min(255, Math.floor((x - lo) / (hi - lo) * 256))]++;
+  let tot = v.length, sum = 0; for (let i = 0; i < 256; i++) sum += i * h[i];
+  let wB = 0, sB = 0, best = -1, th = 0;
+  for (let i = 0; i < 256; i++) { wB += h[i]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sB += i * h[i]; const mB = sB / wB, mF = (sum - sB) / wF, b = wB * wF * (mB - mF) ** 2; if (b > best) { best = b; th = i; } }
+  return lo + (th + 1) / 256 * (hi - lo);
+}
+
+export function printedIoU(a, b, sun = SUN) {
+  const mA = shapeMask(a), mB = shapeMask(b), r = build(mA, mB), s = r.scene;
+  const obj = readSTL(stl(r.mesh)), T = 600, tris = new Float32Array(obj.length + 18);
+  tris.set(obj); tris.set([-T, -T, 0, T, -T, 0, T, T, 0, -T, -T, 0, T, T, 0, -T, T, 0], obj.length); // the table
+  const n = tris.length / 9, zero = new Uint8Array(n), L = sunDir(sun);
+  const mn = s.mirrorNormal, refl = p => { const d = 2 * ((p[1] - s.mirrorY) * mn[1] + p[2] * mn[2]); return [p[0], p[1] - d * mn[1], p[2] - d * mn[2]]; };
+  const P = (t, k) => [tris[9 * t + 3 * k], tris[9 * t + 3 * k + 1], tris[9 * t + 3 * k + 2]];
+  const normal = t => norm(cross(sub(P(t, 1), P(t, 0)), sub(P(t, 2), P(t, 0))));
+  // shadow map: a far eye along the sun (nearly parallel rays) over the object's box
+  const c = s.center, far = 1e5, sunEye = c.map((x, i) => x + L[i] * far), sc = camera(sunEye, c), span = 1.6 * Math.max(...s.size, 60) / far;
+  const sw = { u0: -span, v1: span, px: 2 * span / 700, W: 700, H: 700 }, sm = render(tris, [zero, zero], s, sc, sw).tri;
+  const lit = p => { // is world point p (on the real object or table) reached by the sun?
+    const d = sub(p, sc.eye), z = dot(d, sc.f), u = dot(d, sc.r) / z, v = dot(d, sc.up) / z;
+    const x = Math.floor((u - sw.u0) / sw.px), y = Math.floor((sw.v1 - v) / sw.px);
+    if (x < 0 || y < 0 || x >= sw.W || y >= sw.H) return true;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { // 3x3 tolerance: a point is lit if any near texel sees its triangle's plane
+      const t = sm[(y + dy) * sw.W + x + dx]; if (t < 0 || t >= n) return true;
+      const nn = normal(t), q = P(t, 0), hit = dot(sub(q, sc.eye), nn) / dot(sc.f, nn); // depth of that triangle's plane along f (approx.)
+      if (dot(d, sc.f) <= hit * (1 + 2e-6) + 0.15) return true;
+    }
+    return false;
+  };
+  const { a: pA, b: pB } = r.placement, eye = camera(s.eye, s.aim);
+  const out = {};
+  for (const [key, m, p, mirrored] of [['a', mA, pA, false], ['b', mB, pB, true]]) {
+    const hw = p.sx * m.w / 2, hh = p.sy * m.h / 2, px = 2 * hw / 300;
+    const win = { u0: p.uc - hw, v1: p.vc + hh, px, W: 300, H: Math.ceil(2 * hh / px) };
+    const tg = target(m, p, win), bb = bbox(tg, win.W), gx = Math.round((bb.x1 - bb.x0) * 0.15), gy = Math.round((bb.y1 - bb.y0) * 0.15);
+    const cls = render(tris, [zero, zero], s, eye, win), lum = new Float32Array(win.W * win.H).fill(0);
+    for (let y = 0; y < win.H; y++) for (let x = 0; x < win.W; x++) {
+      const i = y * win.W + x, t = cls.tri[i];
+      if (t < 0) continue;
+      const real = t % n, isM = t >= n; let nn = normal(real), q = P(real, 0);
+      // the eye ray hits the (reflected) triangle; shade the real point it shows
+      const u = win.u0 + (x + 0.5) * px, v = win.v1 - (y + 0.5) * px, dir = norm([u * eye.r[0] + v * eye.up[0] + eye.f[0], u * eye.r[1] + v * eye.up[1] + eye.f[1], u * eye.r[2] + v * eye.up[2] + eye.f[2]]);
+      let o = eye.eye; if (isM) { o = refl(o); for (let k = 0; k < 3; k++); }
+      const dm = isM ? norm(sub(refl(add(eye.eye, dir)), refl(eye.eye))) : dir;
+      const tt = dot(sub(q, o), nn) / dot(dm, nn), hit = [o[0] + dm[0] * tt, o[1] + dm[1] * tt, o[2] + dm[2] * tt];
+      if (dot(nn, dm) > 0) nn = nn.map(x => -x);
+      lum[i] = sun.ambient + Math.max(0, dot(nn, L)) * (lit(hit) ? 1 : 0);
+    }
+    const ix = [];
+    for (let y = Math.max(0, bb.y0 - gy); y < Math.min(win.H, bb.y1 + gy); y++) for (let x = Math.max(0, bb.x0 - gx); x < Math.min(win.W, bb.x1 + gx); x++) ix.push(y * win.W + x);
+    const th = otsu(ix.map(i => lum[i])), seg = new Uint8Array(win.W * win.H), tw = new Uint8Array(win.W * win.H);
+    for (const i of ix) { seg[i] = lum[i] > th ? 1 : 0; tw[i] = tg[i]; }
+    out[key] = iou(seg, tw);
+    out[key + 'Img'] = { W: win.W, H: win.H, lum, tg };
+  }
+  return out;
+}
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const rows = [];
+  for (const [a, b] of PAIRS) { const r = printedIoU(a, b); rows.push({ pair: `${a}/${b}`, a: +r.a.toFixed(3), b: +r.b.toFixed(3) }); console.log(`${a}/${b}`.padEnd(16), 'as printed IoU A', r.a.toFixed(3), 'B', r.b.toFixed(3)); }
+  const summary = { sun: SUN, minA: Math.min(...rows.map(r => r.a)), minB: Math.min(...rows.map(r => r.b)), meanA: rows.reduce((s, r) => s + r.a, 0) / rows.length, meanB: rows.reduce((s, r) => s + r.b, 0) / rows.length };
+  console.log(JSON.stringify(summary));
+  if (process.argv.includes('--sweep')) for (const az of [0, 90, 150, 180, 210]) for (const el of [25, 40, 55, 70, 85]) {
+    const sun = { az, el, ambient: SUN.ambient }, v = PAIRS.slice(0, 5).map(([a, b]) => printedIoU(a, b, sun));
+    console.log('sweep', JSON.stringify(sun), 'min', Math.min(...v.map(x => Math.min(x.a, x.b))).toFixed(3), 'mean', (v.reduce((s, x) => s + x.a + x.b, 0) / 10).toFixed(3));
+  }
+  if (process.argv[2] && !process.argv[2].startsWith('--')) writeFileSync(process.argv[2], JSON.stringify({ summary, rows }, null, 1));
+}
